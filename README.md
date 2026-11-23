@@ -142,6 +142,15 @@ profile's default model.
   unparseable response falls back to a raw block with a retry hint
 - Follow-ups are supported (multi-turn) and re-inject the latest data; answers
   are plain text
+- **Model-route fallback**: if the configured default provider is unreachable (a
+  transport error, as the desktop build's `magpie` route can produce while the
+  DeepSeek routes stay healthy) the call moves to another registered provider,
+  DeepSeek routes first, and reuses the route that worked for ten minutes. The
+  panel's model label follows whichever route actually answered; an error is only
+  reported when every route fails.
+- `ashare_radar` `action: diagnose` probes every registered provider with a
+  two-word prompt and reports the per-route result — the fastest way to tell a
+  broken model route from a broken panel.
 - The response is an NDJSON stream (`delta` / `meta` / `error` / `done`), rendered
   as it generates
 - The POST route goes through the Host's request gate: only the signed-in local
@@ -250,7 +259,7 @@ Read-only HTTP routes on the same origin as the Web UI:
 Agent tool `ashare_radar`:
 
 ```
-action: overview | quote | recommend | strategy | board | analyze
+action: overview | quote | recommend | strategy | board | analyze | diagnose
 codes?: ["600519"]   limit?: 8
 ```
 

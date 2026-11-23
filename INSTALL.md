@@ -74,7 +74,7 @@ plugin_manager  install_bundle  target=github:yg-y/ai-monitoring-stocks#v0.1.1
 | 指数条 | 五个指数有价格与涨跌幅（说明 `webServer` 路由已挂上） |
 | 个股详情 | 点自选股能出分时图、盘口、资金、消息面（说明 `/detail`、`/flow`、`/news` 正常） |
 | 板块 | 点推荐板块能出成分股（`/board`） |
-| AI 分析 | 点「开始分析」能流式出六维卡片；返回「还没有设置默认模型」说明目标机未配置模型 |
+| AI 分析 | 点「开始分析」能流式出六维卡片；返回「还没有设置默认模型」说明目标机未配置模型；返回「模型服务不可用」时用 `ashare_radar` 的 `action: diagnose` 看是哪条路由连不上 |
 
 ## 目标机需要满足的前提
 

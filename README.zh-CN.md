@@ -111,6 +111,11 @@ MACD/KDJ/RSI、量能、资金四档、所属板块、市场情绪、新闻与�
 - 输出被 token 上限截断时，解析器退回最后一个完整结构，仍把已完成的维度渲染成卡片；
   完全无法解析才退回「原文」块并提示重试
 - 支持追问（多轮），追问时重新注入最新数据，回答为纯文本
+- **模型路由兜底**：默认模型连不上时（桌面版的 `magpie` 路由出现过 TRANSPORT 错误，
+  而 DeepSeek 路由正常），自动改用其他已注册 provider，优先 DeepSeek；成功后 10 分钟内
+  直接复用该路由。面板上的模型名跟着实际应答的路由走，只有全部路由都失败才报错
+- `ashare_radar` 的 `action: diagnose` 会用一个两字提示逐个探测已注册 provider，
+  报告每个路由的连通性——区分「模型路由坏了」和「面板坏了」最快的方式
 - 响应是 NDJSON 流（`delta` / `meta` / `error` / `done`），边生成边显示
 - 该 POST 路由走主机的请求闸门：只有已登录的本机页面能调用，避免任意本地进程消耗模型额度
 
@@ -199,7 +204,7 @@ Host 半对每个源做缓存（行情 2.5 秒、板块 20 秒、K 线 4 分钟�
 Agent 工具 `ashare_radar`：
 
 ```
-action: overview | quote | recommend | strategy | board | analyze
+action: overview | quote | recommend | strategy | board | analyze | diagnose
 codes?: ["600519"]   limit?: 8
 ```
 

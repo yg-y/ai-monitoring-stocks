@@ -191,15 +191,103 @@ async function prepareAnalysis(hostCtx, body) {
     llm,
     selection,
     question,
-    prompt: {
-      provider: selection.provider,
-      model: selection.model,
+    basePrompt: {
       system: SYSTEM_PROMPT,
       messages,
       temperature: 0.4,
       maxTokens: 3200,
     },
+    candidates: await candidateRoutes(llm, selection),
   }
+}
+
+/** Last route that actually produced tokens, reused for ten minutes. */
+let workingRoute = { provider: '', model: '', at: 0 }
+
+/**
+ * Ordered provider/model routes to try.
+ *
+ * The configured default is tried first; if it is unreachable (the desktop build
+ * ships a `magpie` route that can fail with a transport error while the DeepSeek
+ * routes stay healthy) the other registered providers are offered as fallbacks,
+ * DeepSeek ones first.
+ */
+async function candidateRoutes(llm, selection) {
+  const routes = []
+  const seen = new Set()
+  const push = (provider, model, source) => {
+    if (typeof provider !== 'string' || provider === '' || typeof model !== 'string' || model === '') return
+    const key = provider + '|' + model
+    if (seen.has(key)) return
+    seen.add(key)
+    routes.push({ provider, model, source })
+  }
+  if (Date.now() - workingRoute.at < 600_000) push(workingRoute.provider, workingRoute.model, 'cached')
+  push(selection.provider, selection.model, 'default')
+
+  let providers = []
+  try {
+    const listed = typeof llm.listProviders === 'function' ? llm.listProviders() : []
+    providers = Array.isArray(listed) ? listed.map(item => item.id).filter(id => typeof id === 'string') : []
+  } catch {
+    providers = []
+  }
+  const ordered = providers.filter(id => /^deepseek/.test(id)).concat(providers.filter(id => !/^deepseek/.test(id) && !/magpie/.test(id)))
+  const wanted = typeof selection.model === 'string' ? selection.model.split('/').pop() : ''
+  for (const provider of ordered) {
+    let models = []
+    try {
+      const listed = typeof llm.listModels === 'function' ? await llm.listModels(provider) : []
+      models = Array.isArray(listed) ? listed : []
+    } catch {
+      models = []
+    }
+    if (models.length === 0) continue
+    const match = models.find(item => item.id === wanted || item.id.endsWith('/' + wanted)) || models[0]
+    push(provider, match.id, 'fallback')
+    if (routes.length >= 4) break
+  }
+  return routes
+}
+
+/**
+ * Stream one analysis, moving to the next route when a provider fails before it
+ * produced any token — a half-written answer from two models is worse than an
+ * error, so a failure after the first delta is reported as-is.
+ */
+async function streamAnalysis(llm, candidates, basePrompt, hooks) {
+  let lastFailure = null
+  let truncated = false
+  for (const route of candidates) {
+    let text = ''
+    let failure = null
+    if (hooks.onRoute) hooks.onRoute(route)
+    try {
+      const stream = llm.stream(Object.assign({}, basePrompt, { provider: route.provider, model: route.model, signal: hooks.signal }))
+      for await (const chunk of stream) {
+        if (chunk.type === 'text-delta') {
+          text += chunk.text
+          if (hooks.onDelta) hooks.onDelta(chunk.text)
+        } else if (chunk.type === 'finish' && chunk.reason !== undefined && chunk.reason !== null) {
+          if (chunk.reason.kind === 'error') {
+            const detail = chunk.reason.failure !== undefined && chunk.reason.failure !== null ? chunk.reason.failure : {}
+            failure = { message: detail.message || '模型调用失败', code: detail.code || '', status: detail.status }
+          } else if (chunk.reason.kind === 'max-tokens') {
+            truncated = true
+          }
+        }
+      }
+    } catch (error) {
+      failure = { message: error instanceof Error ? error.message : String(error), code: 'THROW', status: undefined }
+    }
+    if (failure === null) {
+      workingRoute = { provider: route.provider, model: route.model, at: Date.now() }
+      return { text, truncated, route, failure: null }
+    }
+    lastFailure = failure
+    if (text !== '') return { text, truncated, route, failure }
+  }
+  return { text: '', truncated, route: null, failure: lastFailure }
 }
 
 function mountRoutes(hostCtx) {
@@ -425,7 +513,7 @@ function mountRoutes(hostCtx) {
           sendJson(response, prepared.status || 400, { error: prepared.error })
           return
         }
-        const { llm, selection, prompt, question } = prepared
+        const { llm, selection, question, basePrompt, candidates } = prepared
 
         response.writeHead(200, {
           'content-type': 'application/x-ndjson; charset=utf-8',
@@ -442,31 +530,32 @@ function mountRoutes(hostCtx) {
         const controller = new AbortController()
         const deadline = setTimeout(() => controller.abort(), 120_000)
         request.on('close', () => controller.abort())
-        send({ type: 'meta', provider: selection.provider, model: selection.model })
-        let answer = ''
-        let truncated = false
+        let announced = ''
         try {
-          const stream = llm.stream(Object.assign({}, prompt, { signal: controller.signal }))
-          for await (const chunk of stream) {
-            if (chunk.type === 'text-delta') {
-              answer += chunk.text
-              send({ type: 'delta', text: chunk.text })
-            }
-            else if (chunk.type === 'finish' && chunk.reason) {
-              if (chunk.reason.kind === 'error') {
-                const failure = chunk.reason.failure
-                send({ type: 'error', message: failure && failure.message ? failure.message : '模型调用失败' })
-              } else if (chunk.reason.kind === 'max-tokens') {
-                truncated = true
-              }
-            }
-          }
-          const isFollowUp = question !== ANALYSIS_QUESTION
-          send({
-            type: 'done',
-            truncated,
-            parsed: isFollowUp ? null : parseAnalysis(answer),
+          const result = await streamAnalysis(llm, candidates, basePrompt, {
+            signal: controller.signal,
+            onRoute: route => {
+              const key = route.provider + '|' + route.model
+              if (key === announced) return
+              announced = key
+              send({ type: 'meta', provider: route.provider, model: route.model, fallback: route.source !== 'default' })
+            },
+            onDelta: text => send({ type: 'delta', text }),
           })
+          if (result.text === '' && result.failure !== null) {
+            send({
+              type: 'error',
+              message: '模型服务不可用：' + result.failure.message + '（已尝试 ' + candidates.length + ' 个路由，可在设置里更换默认模型）',
+              code: result.failure.code,
+            })
+          } else {
+            const isFollowUp = question !== ANALYSIS_QUESTION
+            send({
+              type: 'done',
+              truncated: result.truncated,
+              parsed: isFollowUp ? null : parseAnalysis(result.text),
+            })
+          }
         } catch (error) {
           send({ type: 'error', message: error instanceof Error ? error.message : String(error) })
         } finally {
@@ -556,8 +645,8 @@ function mountTool(hostCtx) {
       properties: {
         action: {
           type: 'string',
-          enum: ['overview', 'quote', 'recommend', 'strategy', 'board', 'analyze'],
-          description: 'overview=全市场概览, quote=指定代码行情, recommend=板块与个股推荐, strategy=策略说明, board=某板块成分股, analyze=AI 多维上涨空间分析',
+          enum: ['overview', 'quote', 'recommend', 'strategy', 'board', 'analyze', 'diagnose'],
+          description: 'overview=全市场概览, quote=指定代码行情, recommend=板块与个股推荐, strategy=策略说明, board=某板块成分股, analyze=AI 多维上涨空间分析, diagnose=检查当前模型是否可用（AI 面板报错时用）',
         },
         code: {
           type: 'string',
@@ -593,21 +682,108 @@ function mountTool(hostCtx) {
       if (action === 'strategy') {
         return { summary: toolText('strategy'), strategies: describeStrategies() }
       }
+      if (action === 'diagnose') {
+        const llm = hostCtx.get('llm')
+        let selection = null
+        try {
+          const service = hostCtx.get('agentDefaultModel')
+          selection = service !== undefined && typeof service.currentSelection === 'function' ? service.currentSelection() : null
+        } catch {
+          selection = null
+        }
+        const lines = ['模型：' + (selection !== null && selection !== undefined ? selection.provider + ' / ' + selection.model : '未设置默认模型')]
+        if (llm === undefined || typeof llm.stream !== 'function') {
+          lines.push('llm 服务不可用')
+          return { summary: lines.join('\n') }
+        }
+        if (selection === null || selection === undefined) return { summary: lines.join('\n') }
+        const seen = []
+        try {
+          const stream = llm.stream({
+            provider: selection.provider,
+            model: selection.model,
+            messages: [{ role: 'user', content: [{ type: 'text', text: '只回复两个字母：OK' }] }],
+            maxTokens: 32,
+            temperature: 0,
+          })
+          for await (const chunk of stream) {
+            if (chunk.type === 'text-delta') {
+              seen.push('text:' + String(chunk.text).slice(0, 20))
+            } else if (chunk.type === 'finish') {
+              const reason = chunk.reason !== undefined && chunk.reason !== null ? chunk.reason : {}
+              if (reason.kind === 'error') {
+                const failure = reason.failure !== undefined && reason.failure !== null ? reason.failure : {}
+                seen.push('error[' + (failure.code || '?') + '/' + (failure.status === undefined ? '-' : failure.status) + ']: ' + (failure.message || '?'))
+              } else {
+                seen.push('finish:' + reason.kind)
+              }
+            } else {
+              seen.push(chunk.type)
+            }
+          }
+        } catch (error) {
+          seen.push('throw: ' + (error instanceof Error ? error.message : String(error)))
+        }
+        lines.push('chunks：' + (seen.length === 0 ? '（空）' : seen.join(' / ')))
+        let providers = []
+        try {
+          const listed = typeof llm.listProviders === 'function' ? llm.listProviders() : []
+          providers = Array.isArray(listed) ? listed.map(item => item.id) : []
+          lines.push('providers：' + (providers.length === 0 ? '不可枚举' : providers.join(', ')))
+        } catch (error) {
+          lines.push('providers 枚举失败：' + (error instanceof Error ? error.message : String(error)))
+        }
+        for (const provider of providers) {
+          let modelId = ''
+          try {
+            const models = typeof llm.listModels === 'function' ? await llm.listModels(provider) : []
+            modelId = Array.isArray(models) && models.length > 0 ? models[0].id : ''
+          } catch (error) {
+            lines.push('· ' + provider + '：listModels 失败（' + (error instanceof Error ? error.message : String(error)) + '）')
+            continue
+          }
+          if (modelId === '') {
+            lines.push('· ' + provider + '：没有可用模型')
+            continue
+          }
+          const probe = []
+          try {
+            for await (const chunk of llm.stream({
+              provider,
+              model: modelId,
+              messages: [{ role: 'user', content: [{ type: 'text', text: '回复两个字母：OK' }] }],
+              maxTokens: 16,
+              temperature: 0,
+            })) {
+              if (chunk.type === 'text-delta') probe.push('text')
+              else if (chunk.type === 'finish') {
+                const reason = chunk.reason !== undefined && chunk.reason !== null ? chunk.reason : {}
+                if (reason.kind === 'error') {
+                  const failure = reason.failure !== undefined && reason.failure !== null ? reason.failure : {}
+                  probe.push('error[' + (failure.code || '?') + '] ' + (failure.message || '?'))
+                } else {
+                  probe.push(reason.kind)
+                }
+              }
+            }
+          } catch (error) {
+            probe.push('throw ' + (error instanceof Error ? error.message : String(error)))
+          }
+          lines.push('· ' + provider + ' / ' + modelId + '：' + (probe.length === 0 ? '（空）' : probe.filter(item => item !== 'text').join(', ') || 'ok'))
+        }
+        return { summary: lines.join('\n') }
+      }
       if (action === 'analyze') {
         const prepared = await prepareAnalysis(hostCtx, {
           code: typeof input.code === 'string' ? input.code : Array.isArray(input.codes) && input.codes.length > 0 ? input.codes[0] : '',
           name: typeof input.name === 'string' ? input.name : '',
         })
         if (prepared.error !== undefined) return { summary: prepared.error }
-        let text = ''
-        try {
-          const stream = prepared.llm.stream(Object.assign({}, prepared.prompt, { signal: AbortSignal.timeout(150000) }))
-          for await (const chunk of stream) {
-            if (chunk.type === 'text-delta') text += chunk.text
-          }
-        } catch (error) {
-          return { summary: '分析失败：' + (error instanceof Error ? error.message : String(error)) }
+        const result = await streamAnalysis(prepared.llm, prepared.candidates, prepared.basePrompt, {})
+        if (result.text === '' && result.failure !== null) {
+          return { summary: '分析失败：' + result.failure.message + (result.failure.code ? '（' + result.failure.code + '）' : '') + '。可用 diagnose 检查模型连通性。' }
         }
+        const text = result.text
         const parsed = parseAnalysis(text)
         if (parsed === null) return { summary: text, analysis: null }
         const lines = [

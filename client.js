@@ -741,8 +741,10 @@ window.__ModuleLoader__.load({
 .ar-body{display:grid;grid-template-columns:minmax(0,1fr) 332px;gap:14px;padding:14px 20px 26px;align-items:start}
 .ar-col{display:flex;flex-direction:column;gap:14px;min-width:0}
 .ar-card{border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);border-radius:12px;padding:12px 14px}
-.ar-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
-.ar-card-title{font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px}
+.ar-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:nowrap;min-width:0}
+.ar-card-aside{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;justify-content:flex-end}
+.ar-card-aside>.ar-btn{flex:0 0 auto;white-space:nowrap}
+.ar-card-title{font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px;flex:0 0 auto;white-space:nowrap}
 .ar-card-note{font-size:11.5px;color:var(--dsw-alias-label-secondary)}
 .ar-seg{display:inline-flex;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;overflow:hidden}
 .ar-seg button{height:24px;padding:0 10px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer;font-family:inherit}
@@ -900,9 +902,9 @@ window.__ModuleLoader__.load({
 .ar-canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--dsw-alias-brand-primary)}
 .ar-chart-hint{position:absolute;right:64px;bottom:23px;font-size:10px;color:var(--dsw-alias-label-secondary);opacity:.6;pointer-events:none;white-space:nowrap}
 .ar-chart-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.ar-periods{display:flex;gap:3px;overflow-x:auto;max-width:100%;padding-bottom:2px;scrollbar-width:none}
+.ar-periods{display:flex;gap:3px;overflow-x:auto;min-width:0;flex:1 1 auto;padding-bottom:2px;scrollbar-width:none}
 .ar-periods::-webkit-scrollbar{display:none}
-.ar-period{height:25px;padding:0 9px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary);font-size:11.5px;cursor:pointer;white-space:nowrap;font-family:inherit}
+.ar-period{height:25px;padding:0 9px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary);font-size:11.5px;cursor:pointer;white-space:nowrap;font-family:inherit;flex:0 0 auto}
 .ar-period:hover{color:var(--dsw-alias-label-primary)}
 .ar-period.ar-on{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l1);color:var(--dsw-alias-label-primary);font-weight:600}
 .ar-chart-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -1762,7 +1764,7 @@ window.__ModuleLoader__.load({
             title: t('trend.title'),
             aside: h(
               'div',
-              { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+              { className: 'ar-card-aside' },
               chips,
               h('button', { type: 'button', className: 'ar-btn', onClick: () => setExpanded(true), title: t('trend.expand') }, t('trend.expand')),
             ),

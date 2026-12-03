@@ -36,7 +36,7 @@ other two routes in [INSTALL.md](./INSTALL.md).
 | Market sentiment | Advancers / decliners, limit-up / limit-down, broken-board rate, consecutive-board ladder, 0–100 sentiment score | 5 s |
 | Top sectors | Industry and concept boards scored on change + main-force net inflow + breadth + 5-day momentum; click for constituents | 20 s |
 | Sector trend | Intraday change curves for the top 50 boards (09:30–15:00) with end labels; replay any of the last 30 sessions | 60 s |
-| Hot radar | Sector map of **heat now** vs **room left**, with a 7×24 flash tape tagged by board and stock | 60 s |
+| Hot radar | Sector map of **heat now** vs **room left**, with a 7×24 flash tape tagged by board, stock and event type; headlines that name your watchlist join the alert feed | 60 s |
 | Stock picks | Candidate pool → multi-strategy scoring → technical confirmation, with hit tags and reasons | 45 s |
 | Watchlist | Live price, change, volume ratio, main-force net, hit signals; search by code or name | 3–30 s |
 | Positions | Paper-account total, market value, unrealised P&L; click a position to reopen the stock | with snapshot |
@@ -109,6 +109,9 @@ Data:
 - Limit-ups per board: the limit-up pool groups industry boards by `hybk` for free; concept boards are intersected with their constituents (cached) so the count stays honest
 - Position: 20-day board K-line (cached 4 min)
 - Flash: Eastmoney 7×24 (`kuaixun`) + Sina 7×24, merged, de-duped and sorted by time; every headline is matched against the board dictionary and Sina's `ext.stocks`, so a line reads `12:13 中石油联合宇树布局雄安… [机器人] [雄安新区]`
+- **Heat delta**: the Host keeps three hours of heat samples (at most one per minute); the ▲/▼ on each row is the change over the last 30 minutes. A fresh process shows `—` instead of guessing.
+- **Watchlist linkage**: when a headline (or Sina's `ext.stocks`) names a watched or held stock, the Host returns it as `watchHits`; the panel merges those into the intraday alert feed under the same id (`time + title`) so repeats collapse.
+- **Event lexicon**: beyond sector names, titles are matched against policy (国常会/降准/试点), technology (量产/中试/国产替代), pricing, orders, capital actions (并购/回购/增持), results (预增/扭亏) and risks (立案/减持/停产), so a headline with no sector name is still labelled rather than silently dropped.
 - What it is **not**: a price forecast. The outlook axis ranks leading indicators; it never says a sector will rise.
 
 ## Sector trend

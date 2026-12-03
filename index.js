@@ -27,6 +27,8 @@ import {
   fetchBoardHeat,
   fetchNewsFlash,
   scoreHotspots,
+  recordHeat,
+  heatDelta,
   fetchTrend,
   mapLimit,
   clockNow,
@@ -294,7 +296,7 @@ async function streamAnalysis(llm, candidates, basePrompt, hooks) {
 }
 
 /** Flash tape tagged with the boards and stocks it actually mentions. */
-async function composeHotspot(limit) {
+async function composeHotspot(limit, watchCodes) {
   const [heat, flash] = await Promise.all([fetchBoardHeat(limit), fetchNewsFlash(40)])
   const boards = heat.rows.map(row => ({ code: row.code, name: row.name }))
   const mentions = new Map()
@@ -317,7 +319,38 @@ async function composeHotspot(limit) {
     ...item,
     stocks: item.stocks.map(code => ({ code, name: names.get(code) || code })),
   }))
-  return { asOf: Date.now(), stats: heat.stats, boards: scoreHotspots(heat.rows, mentions), flash: withStocks }
+  const scored = scoreHotspots(heat.rows, mentions)
+  recordHeat(scored)
+  const ranked = scored.map(row => ({ ...row, heatDelta: heatDelta(row.code, row.current) }))
+
+  // A headline that names a watched stock is worth an alert even if no sector
+  // matched; the panel merges these into the intraday feed.
+  const watch = new Set((watchCodes || []).filter(code => /^\d{6}$/.test(code)))
+  let watchHits = []
+  if (watch.size > 0) {
+    const watchRows = await quotes([...watch].slice(0, 30)).catch(() => [])
+    const byCode = new Map(watchRows.map(row => [row.code, row]))
+    const named = watchRows.filter(row => typeof row.name === 'string' && row.name.length >= 2)
+    watchHits = withStocks
+      .filter(item => {
+        if (item.stocks.some(stock => watch.has(stock.code))) return true
+        return named.some(row => item.title.indexOf(row.name) !== -1)
+      })
+      .map(item => {
+        const hit = item.stocks.find(stock => watch.has(stock.code))
+        const matched = hit !== undefined ? byCode.get(hit.code) : named.find(row => item.title.indexOf(row.name) !== -1)
+        return {
+          at: item.at,
+          time: item.time,
+          title: item.title.slice(0, 80),
+          url: item.url,
+          code: matched !== undefined ? matched.code : '',
+          name: matched !== undefined ? matched.name : '',
+        }
+      })
+      .slice(0, 6)
+  }
+  return { asOf: Date.now(), stats: heat.stats, boards: ranked, flash: withStocks, watchHits }
 }
 
 function mountRoutes(hostCtx) {
@@ -501,7 +534,12 @@ function mountRoutes(hostCtx) {
       path: `${API}/hotspot`,
       handler: routeHandler(async url => {
         const limit = Math.min(30, Math.max(8, Number(url.searchParams.get('limit')) || 20))
-        return composeHotspot(limit)
+        const codes = (url.searchParams.get('codes') || '')
+          .split(',')
+          .map(item => item.trim())
+          .filter(item => /^\d{6}$/.test(item))
+          .slice(0, 30)
+        return composeHotspot(limit, codes)
       }),
     }),
     hostCtx.webServer.register({
@@ -721,7 +759,8 @@ function mountTool(hostCtx) {
         return { summary: toolText('strategy'), strategies: describeStrategies() }
       }
       if (action === 'hotspot') {
-        const spot = await composeHotspot(20)
+        const watch = Array.isArray(input.codes) ? input.codes.filter(code => /^\d{6}$/.test(String(code))).slice(0, 30) : []
+        const spot = await composeHotspot(20, watch)
         const label = { core: '核心热点', next: '接棒候选', fading: '高位退潮', idle: '蛰伏' }
         const hot = spot.boards.slice(0, 6)
         const next = spot.boards
@@ -747,6 +786,10 @@ function mountTool(hostCtx) {
               ' 量比' + (row.volumeRatio === null ? '—' : row.volumeRatio) +
               ' 20日位置' + (row.position20 === null ? '—' : Math.round(row.position20 * 100) + '%') + '）',
           )
+        }
+        if (spot.watchHits.length > 0) {
+          lines.push('命中自选：')
+          for (const hit of spot.watchHits.slice(0, 4)) lines.push('- ' + hit.time + ' ' + (hit.name || '') + '｜' + hit.title.slice(0, 40))
         }
         const flash = spot.flash.slice(0, 4)
         if (flash.length > 0) {

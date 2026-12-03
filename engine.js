@@ -811,6 +811,7 @@ async function loadEastFlash() {
         url: typeof item.url_w === 'string' && item.url_w.startsWith('http') ? item.url_w : null,
         source: '东财',
         stocks: [],
+        tags: classifyFlash(title),
       })
     }
     return items
@@ -849,6 +850,7 @@ async function loadSinaFlash() {
         url: typeof item.docurl === 'string' && item.docurl.startsWith('http') ? item.docurl : null,
         source: '新浪',
         stocks: stocks.slice(0, 4),
+        tags: classifyFlash(title),
       })
     }
     return items
@@ -868,6 +870,68 @@ function rankScores(items, pick) {
   const span = Math.max(1, sorted.length - 1)
   sorted.forEach((item, index) => scores.set(item.code, (index / span) * 100))
   return code => (scores.has(code) ? scores.get(code) : 50)
+}
+
+
+/* ---------------------------------------------------------------- *
+ * Flash tagging: sector names are matched by the caller; this lexicon
+ * labels the event itself so a headline without a sector still carries signal.
+ * ---------------------------------------------------------------- */
+
+const FLASH_LEXICON = [
+  { label: '政策', tone: 'warn', words: ['国常会', '政治局', '中央经济', '降准', '降息', '专项债', '补贴', '试点', '规划', '新政', '指导意见', '扶持', '部署'] },
+  { label: '技术', tone: 'idle', words: ['突破', '量产', '中试', '首台', '国产替代', '专利', '研发成功', '下线', '交付', '首发', '投产'] },
+  { label: '涨价', tone: 'up', words: ['涨价', '提价', '缺货', '供不应求', '上调价格', '涨至'] },
+  { label: '订单', tone: 'up', words: ['中标', '订单', '签约', '框架协议', '战略合作'] },
+  { label: '资本', tone: 'up', words: ['并购', '重组', '定增', '回购', '增持', '举牌', '分拆', '入股'] },
+  { label: '业绩', tone: 'up', words: ['预增', '扭亏', '翻倍', '超预期', '创新高'] },
+  { label: '风险', tone: 'down', words: ['立案', '处罚', '亏损', '退市', '冻结', '停产', '召回', '减持', '问询', '下修', '违约'] },
+]
+
+/** Categorical tags for one headline: at most three, in lexicon order. */
+export function classifyFlash(title) {
+  const tags = []
+  for (const rule of FLASH_LEXICON) {
+    if (rule.words.some(word => title.indexOf(word) !== -1)) tags.push({ label: rule.label, tone: rule.tone })
+    if (tags.length >= 3) break
+  }
+  return tags
+}
+
+/* ---------------------------------------------------------------- *
+ * Heat trail: a small in-process history so the panel can show whether a
+ * sector is heating up or cooling down.
+ * ---------------------------------------------------------------- */
+
+const HEAT_WINDOW = 3 * 60 * 60_000
+const heatTrail = new Map()
+
+/** Append today's samples; called once per hotspot composition (throttled). */
+export function recordHeat(boards) {
+  const now = Date.now()
+  for (const board of boards) {
+    const trail = heatTrail.get(board.code) || []
+    const last = trail[trail.length - 1]
+    if (last === undefined || now - last.at >= 55_000) trail.push({ at: now, current: board.current })
+    while (trail.length > 0 && now - trail[0].at > HEAT_WINDOW) trail.shift()
+    heatTrail.set(board.code, trail)
+  }
+  for (const [code, trail] of heatTrail) {
+    const last = trail[trail.length - 1]
+    if (last === undefined || now - last.at > HEAT_WINDOW) heatTrail.delete(code)
+  }
+}
+
+/** Heat change over the last `minutes`, or null when history is too short. */
+export function heatDelta(code, current, minutes = 30) {
+  const trail = heatTrail.get(code)
+  if (trail === undefined || trail.length < 2) return null
+  const target = Date.now() - minutes * 60_000
+  let best = null
+  for (const sample of trail) if (best === null || Math.abs(sample.at - target) < Math.abs(best.at - target)) best = sample
+  if (best === null || Math.abs(best.at - target) > 20 * 60_000) return null
+  const delta = Math.round(current - best.current)
+  return delta === 0 ? 0 : delta
 }
 
 /**

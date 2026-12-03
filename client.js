@@ -83,6 +83,7 @@ window.__ModuleLoader__.load({
         'hot.pos': '位置',
         'hot.now': '热度',
         'hot.next': '前瞻',
+        'hot.deltaNote': '近 30 分钟热度变化',
         'hot.axis.now': '当前热度 →',
         'hot.axis.next': '前瞻潜力',
         'hot.q.core': '核心热点',
@@ -334,6 +335,7 @@ window.__ModuleLoader__.load({
         'hot.pos': 'pos',
         'hot.now': 'heat',
         'hot.next': 'outlook',
+        'hot.deltaNote': 'heat change over 30 minutes',
         'hot.axis.now': 'heat now →',
         'hot.axis.next': 'outlook',
         'hot.q.core': 'core',
@@ -953,7 +955,13 @@ window.__ModuleLoader__.load({
 .ar-scatter{width:100%;height:auto;display:block}
 .ar-hot-map{min-width:0}
 .ar-hot-head{font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary);margin:6px 0 4px;letter-spacing:.02em}
-.ar-hot-row{display:grid;grid-template-columns:minmax(64px,1fr) auto auto auto auto 44px;gap:8px;align-items:center;width:100%;padding:3px 4px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;text-align:left;cursor:pointer}
+.ar-hot-delta{font-size:10px;font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
+.ar-tag-up{color:var(--ar-up);background:color-mix(in srgb,var(--ar-up) 14%,transparent);border-color:transparent}
+.ar-tag-down{color:var(--ar-down);background:color-mix(in srgb,var(--ar-down) 14%,transparent);border-color:transparent}
+.ar-tag-warn{color:var(--dsw-alias-state-warn-primary);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent);border-color:transparent}
+.ar-tag-idle{color:var(--dsw-alias-label-secondary);background:color-mix(in srgb,var(--dsw-alias-label-secondary) 12%,transparent);border-color:transparent}
+.ar-flat{color:var(--dsw-alias-label-secondary)}
+.ar-hot-row{display:grid;grid-template-columns:minmax(56px,1fr) auto auto auto auto auto 36px;gap:8px;align-items:center;width:100%;padding:3px 4px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;text-align:left;cursor:pointer}
 .ar-hot-row:hover{background:var(--dsw-alias-bg-layer-2)}
 .ar-hot-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ar-hot-kind{font-size:10px;color:var(--dsw-alias-label-secondary);opacity:.8}
@@ -1709,6 +1717,9 @@ a.ar-flash-title:hover{text-decoration:underline}
             if (cancelled || body === null || typeof body !== 'object') return
             setData(body)
             setError(null)
+            if (typeof onWatchHits === 'function' && Array.isArray(body.watchHits) && body.watchHits.length > 0) {
+              onWatchHits(body.watchHits)
+            }
           } catch (cause) {
             if (cancelled || (cause && cause.name === 'AbortError')) return
             setError(cause instanceof Error ? cause.message : String(cause))
@@ -1983,7 +1994,7 @@ a.ar-flash-title:hover{text-decoration:underline}
     }
 
     function HotspotCard(props) {
-      const { t, trading, onOpenBoard } = props
+      const { t, trading, onOpenBoard, codes, onWatchHits } = props
       const [data, setData] = useState(null)
       const [error, setError] = useState(null)
 
@@ -1992,7 +2003,8 @@ a.ar-flash-title:hover{text-decoration:underline}
         const controller = new AbortController()
         const load = async () => {
           try {
-            const response = await fetch(endpoint(API + '/hotspot?limit=20&t=' + Date.now()), {
+            const query = '/hotspot?limit=20&t=' + Date.now() + (codes === undefined || codes === '' ? '' : '&codes=' + encodeURIComponent(codes))
+            const response = await fetch(endpoint(API + query), {
               cache: 'no-store',
               signal: controller.signal,
             })
@@ -2001,6 +2013,9 @@ a.ar-flash-title:hover{text-decoration:underline}
             if (cancelled || body === null || typeof body !== 'object') return
             setData(body)
             setError(null)
+            if (typeof onWatchHits === 'function' && Array.isArray(body.watchHits) && body.watchHits.length > 0) {
+              onWatchHits(body.watchHits)
+            }
           } catch (cause) {
             if (cancelled || (cause && cause.name === 'AbortError')) return
             setError(cause instanceof Error ? cause.message : String(cause))
@@ -2015,7 +2030,7 @@ a.ar-flash-title:hover{text-decoration:underline}
           controller.abort()
           window.clearInterval(timer)
         }
-      }, [trading])
+      }, [trading, codes])
 
       const boards = data !== null && Array.isArray(data.boards) ? data.boards : []
       const flash = data !== null && Array.isArray(data.flash) ? data.flash : []
@@ -2046,6 +2061,16 @@ a.ar-flash-title:hover{text-decoration:underline}
             { className: 'ar-hot-meta' },
             board.mainNet === null || board.mainNet === undefined ? '—' : (board.mainNet / 1e8).toFixed(1) + '亿',
           ),
+          board.heatDelta === null || board.heatDelta === undefined
+            ? h('span', { className: 'ar-hot-meta' }, '—')
+            : h(
+                'span',
+                {
+                  className: 'ar-hot-delta ' + (board.heatDelta > 0 ? 'ar-up' : board.heatDelta < 0 ? 'ar-down' : 'ar-flat'),
+                  title: t('hot.deltaNote'),
+                },
+                (board.heatDelta > 0 ? '▲' : board.heatDelta < 0 ? '▼' : '·') + Math.abs(board.heatDelta),
+              ),
           h(
             'span',
             { className: 'ar-hot-bar', title: t('hot.next') + ' ' + board.forward },
@@ -2100,6 +2125,13 @@ a.ar-flash-title:hover{text-decoration:underline}
                       { className: 'ar-hot-meta' },
                       t('hot.pos') + ' ' + (board.position20 === null || board.position20 === undefined ? '—' : Math.round(board.position20 * 100) + '%'),
                     ),
+                    board.heatDelta === null || board.heatDelta === undefined
+                      ? h('span', { className: 'ar-hot-meta' }, '—')
+                      : h(
+                          'span',
+                          { className: 'ar-hot-delta ' + (board.heatDelta > 0 ? 'ar-up' : board.heatDelta < 0 ? 'ar-down' : 'ar-flat') },
+                          (board.heatDelta > 0 ? '▲' : board.heatDelta < 0 ? '▼' : '·') + Math.abs(board.heatDelta),
+                        ),
                     h('span', { className: 'ar-hot-bar', title: t('hot.next') + ' ' + board.forward }, h('i', { style: { width: Math.max(4, board.forward) + '%' } })),
                   ),
                 ),
@@ -2118,6 +2150,9 @@ a.ar-flash-title:hover{text-decoration:underline}
                   item.url === null || item.url === undefined
                     ? h('span', { className: 'ar-flash-title' }, item.title)
                     : h('a', { className: 'ar-flash-title', href: item.url, target: '_blank', rel: 'noreferrer' }, item.title),
+                  (item.tags === undefined ? [] : item.tags).map(tag =>
+                    h('span', { key: 't' + tag.label, className: 'ar-tag ar-tag-' + tag.tone }, tag.label),
+                  ),
                   item.boards.map(board =>
                     h(
                       'button',
@@ -4032,6 +4067,9 @@ a.ar-flash-title:hover{text-decoration:underline}
             if (cancelled) return
             setData(body)
             setError(null)
+            if (typeof onWatchHits === 'function' && Array.isArray(body.watchHits) && body.watchHits.length > 0) {
+              onWatchHits(body.watchHits)
+            }
           } catch (cause) {
             if (!cancelled && cause && cause.name !== 'AbortError') setError(cause.message || String(cause))
           }
@@ -4422,6 +4460,9 @@ a.ar-flash-title:hover{text-decoration:underline}
             if (!response.ok) throw new Error(body.error || 'HTTP ' + response.status)
             setData(body)
             setError(null)
+            if (typeof onWatchHits === 'function' && Array.isArray(body.watchHits) && body.watchHits.length > 0) {
+              onWatchHits(body.watchHits)
+            }
           } catch (cause) {
             if (!cancelled && cause && cause.name !== 'AbortError') setError(cause.message || String(cause))
           }
@@ -4682,6 +4723,30 @@ a.ar-flash-title:hover{text-decoration:underline}
           document.removeEventListener('visibilitychange', onVisible)
         }
       }, [codes, speed, tick, trading, positionsKey])
+
+      // News that names a watched stock joins the same feed as price alerts.
+      const appendNewsHits = useCallback(hits => {
+        if (!Array.isArray(hits) || hits.length === 0) return
+        setFeed(previous => {
+          const seen = new Set(previous.map(item => item.id))
+          const additions = []
+          for (const hit of hits) {
+            const id = 'news:' + hit.at + ':' + hit.title
+            if (seen.has(id)) continue
+            seen.add(id)
+            additions.push({
+              id,
+              at: hit.at,
+              code: hit.code || '',
+              name: hit.name === undefined || hit.name === '' ? '消息面' : hit.name,
+              text: '快讯：' + hit.title,
+              level: 'warn',
+              pct: null,
+            })
+          }
+          return additions.length === 0 ? previous : additions.concat(previous).slice(0, 60)
+        })
+      }, [])
 
       // Alert feed: a flag that was not set on the previous snapshot is news.
       useEffect(() => {
@@ -4949,7 +5014,7 @@ a.ar-flash-title:hover{text-decoration:underline}
                 h(SentimentCard, { t, sentiment: snap.sentiment }),
                 h(SectorCard, { t, sectors: snap.sectors, kind, onKind: setKind, onOpen: openBoard }),
                 h(SectorTrendCard, { t, trading }),
-                h(HotspotCard, { t, trading, onOpenBoard: openBoard }),
+                h(HotspotCard, { t, trading, onOpenBoard: openBoard, codes, onWatchHits: appendNewsHits }),
                 h(PickCard, {
                   t,
                   picks: snap.picks,

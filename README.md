@@ -36,6 +36,7 @@ other two routes in [INSTALL.md](./INSTALL.md).
 | Market sentiment | Advancers / decliners, limit-up / limit-down, broken-board rate, consecutive-board ladder, 0–100 sentiment score | 5 s |
 | Top sectors | Industry and concept boards scored on change + main-force net inflow + breadth + 5-day momentum; click for constituents | 20 s |
 | Sector trend | Intraday change curves for the top 50 boards (09:30–15:00) with end labels; replay any of the last 30 sessions | 60 s |
+| Hot radar | Sector map of **heat now** vs **room left**, with a 7×24 flash tape tagged by board and stock | 60 s |
 | Stock picks | Candidate pool → multi-strategy scoring → technical confirmation, with hit tags and reasons | 45 s |
 | Watchlist | Live price, change, volume ratio, main-force net, hit signals; search by code or name | 3–30 s |
 | Positions | Paper-account total, market value, unrealised P&L; click a position to reopen the stock | with snapshot |
@@ -92,6 +93,23 @@ KDJ / range position).
 
 Current 30-day storage footprint: 60 boards × 5 sessions ≈ 790 KB, roughly 4–5 MB
 once the full 30 days are filled.
+
+## Hot radar
+
+Two questions, two axes:
+
+- **Heat now (X)** — what already happened: change, main-force net, limit-ups, breadth, news mentions. All rank-scored over the candidate set, weighted 0.30 / 0.22 / 0.18 / 0.15 / 0.15.
+- **Room left (Y)** — what usually leads price: money arriving faster than the move (净额/成交额), volume lifting (量比), mentions accelerating, a low 20-day position, and a five-day trend turning up. Weighted 0.28 / 0.20 / 0.18 / 0.18 / 0.16.
+
+The four quadrants are **core** (hot and still has room), **next up** (money arrived, price has not moved yet), **fading** (hot but exhausted) and **dormant**. Click any bubble or row to open that board's constituents.
+
+Data:
+
+- Boards: Eastmoney industry + concept lists (change, main force, breadth, volume ratio, turnover)
+- Limit-ups per board: the limit-up pool groups industry boards by `hybk` for free; concept boards are intersected with their constituents (cached) so the count stays honest
+- Position: 20-day board K-line (cached 4 min)
+- Flash: Eastmoney 7×24 (`kuaixun`) + Sina 7×24, merged, de-duped and sorted by time; every headline is matched against the board dictionary and Sina's `ext.stocks`, so a line reads `12:13 中石油联合宇树布局雄安… [机器人] [雄安新区]`
+- What it is **not**: a price forecast. The outlook axis ranks leading indicators; it never says a sector will rise.
 
 ## Sector trend
 
@@ -250,6 +268,7 @@ Read-only HTTP routes on the same origin as the Web UI:
 - `GET /ashare-radar/api/search?q=宁德`
 - `GET /ashare-radar/api/detail?code=600519&period=trend|trend5|day|week|month|m60|m30|m15|m5|m1&adjust=0|1|2&fresh=0|1` — intraday (with limit prices) or K-lines, plus a snapshot
 - `GET /ashare-radar/api/sector-trend?date=2026-11-10&codes=BK0459,BK1340` — board curves for one session (with a 30-day date index)
+- `GET /ashare-radar/api/hotspot?limit=20` — heat/outlook scored boards plus the tagged flash tape
 - `GET /ashare-radar/api/board?code=BK0459&sort=f3|f62|f10|f8|f22|f20&limit=50` — board constituents
 - `GET /ashare-radar/api/flow?code=600519[&secid=1.000001]` — today's intraday money flow plus 5 sessions
 - `GET /ashare-radar/api/news?code=600519&name=贵州茅台` — news and announcements
@@ -259,7 +278,7 @@ Read-only HTTP routes on the same origin as the Web UI:
 Agent tool `ashare_radar`:
 
 ```
-action: overview | quote | recommend | strategy | board | analyze | diagnose
+action: overview | quote | recommend | strategy | board | analyze | diagnose | hotspot
 codes?: ["600519"]   limit?: 8
 ```
 

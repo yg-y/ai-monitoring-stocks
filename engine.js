@@ -29,7 +29,7 @@ const UA =
 const STOCK_FS = 'm:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23'
 const STOCK_FIELDS = 'f2,f3,f4,f5,f6,f8,f9,f10,f12,f13,f14,f15,f16,f17,f18,f20,f21,f22,f23,f62,f100'
 const INDEX_FIELDS = 'f1,f2,f3,f4,f12,f13,f14'
-const BOARD_FIELDS = 'f2,f3,f6,f12,f14,f62,f104,f105,f128,f136'
+const BOARD_FIELDS = 'f2,f3,f6,f8,f10,f12,f14,f22,f62,f104,f105,f128,f136'
 
 const INDICES = [
   { secid: '1.000001', code: '000001', name: '上证指数' },
@@ -412,6 +412,9 @@ export async function fetchBoards(kind = 'industry') {
         up,
         down,
         ratio: total > 0 ? (up || 0) / total : null,
+        turnover: num(row.f8),
+        volumeRatio: num(row.f10),
+        speed: num(row.f22),
         leader: typeof row.f128 === 'string' ? row.f128 : null,
         leaderPct: num(row.f136),
       }
@@ -736,9 +739,12 @@ export async function fetchPools(date) {
       load('getTopicZBPool', 'fbt:asc'),
     ])
     const ladder = new Map()
+    const industryCounts = new Map()
     for (const item of up.pool) {
       const board = num(item.lbc) || 1
       ladder.set(board, (ladder.get(board) || 0) + 1)
+      const industry = typeof item.hybk === 'string' ? item.hybk.trim() : ''
+      if (industry !== '') industryCounts.set(industry, (industryCounts.get(industry) || 0) + 1)
     }
     const top = up.pool
       .slice()
@@ -761,7 +767,195 @@ export async function fetchPools(date) {
       ladder: [...ladder.entries()].sort((a, b) => b[0] - a[0]).map(([board, count]) => ({ board, count })),
       top,
       topDown: down.pool.slice(0, 5).map(item => ({ code: String(item.c), name: String(item.n || ''), pct: num(item.zdp) })),
+      industryCounts: Object.fromEntries(industryCounts),
+      upCodes: up.pool.map(item => String(item.c)),
     }
+  })
+}
+
+/* ---------------------------------------------------------------- *
+ * Hot topics: 7×24 flash tape and sector heat / outlook
+ * ---------------------------------------------------------------- */
+
+/** 7×24 flash headlines from Eastmoney and Sina, newest first and de-duped. */
+export async function fetchNewsFlash(limit = 40) {
+  return memo(`flash:${limit}`, 60_000, async () => {
+    const [east, sina] = await Promise.all([loadEastFlash(), loadSinaFlash()])
+    const merged = east.concat(sina).sort((a, b) => b.at - a.at)
+    const seen = new Set()
+    const out = []
+    for (const item of merged) {
+      const key = item.title.replace(/[\s\p{P}]/gu, '').slice(0, 16)
+      if (key.length < 4 || seen.has(key)) continue
+      seen.add(key)
+      out.push(item)
+      if (out.length >= limit) break
+    }
+    return out
+  })
+}
+
+async function loadEastFlash() {
+  try {
+    const text = await getText('https://newsapi.eastmoney.com/kuaixun/v1/getlist_102_ajaxResult_50_1_.html', 8000, 'https://kuaixun.eastmoney.com/')
+    const json = JSON.parse(text.replace(/^[^{]*/, '').replace(/;\s*$/, ''))
+    const items = []
+    for (const item of Array.isArray(json.LivesList) ? json.LivesList : []) {
+      const title = String(item.title || item.digest || '').replace(/\s+/g, ' ').trim()
+      const at = Date.parse(String(item.showtime || '').replace(' ', 'T') + '+08:00')
+      if (title === '' || Number.isNaN(at)) continue
+      items.push({
+        at,
+        time: String(item.showtime || '').slice(11, 16),
+        title: title.slice(0, 90),
+        url: typeof item.url_w === 'string' && item.url_w.startsWith('http') ? item.url_w : null,
+        source: '东财',
+        stocks: [],
+      })
+    }
+    return items
+  } catch {
+    return []
+  }
+}
+
+async function loadSinaFlash() {
+  try {
+    const text = await getText('https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=30&zhibo_id=152&tag_id=0', 8000, 'https://finance.sina.com.cn/7x24/')
+    const body = JSON.parse(text)
+    const list = body && body.result && body.result.data && body.result.data.feed ? body.result.data.feed.list : []
+    const items = []
+    for (const item of Array.isArray(list) ? list : []) {
+      const rich = String(item.rich_text || '')
+      const at = Date.parse(String(item.create_time || '').replace(' ', 'T') + '+08:00')
+      if (Number.isNaN(at)) continue
+      const heading = rich.match(/【(.+?)】/)
+      const title = (heading ? heading[1] : rich.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim()
+      if (title === '') continue
+      const stocks = []
+      try {
+        const ext = JSON.parse(String(item.ext || '{}'))
+        for (const stock of Array.isArray(ext.stocks) ? ext.stocks : []) {
+          const symbol = String(stock.symbol || '')
+          if (/^\d{6}$/.test(symbol)) stocks.push(symbol)
+        }
+      } catch {
+        /* ext is optional */
+      }
+      items.push({
+        at,
+        time: String(item.create_time || '').slice(11, 16),
+        title: title.slice(0, 90),
+        url: typeof item.docurl === 'string' && item.docurl.startsWith('http') ? item.docurl : null,
+        source: '新浪',
+        stocks: stocks.slice(0, 4),
+      })
+    }
+    return items
+  } catch {
+    return []
+  }
+}
+
+/** Rank-based 0-100 score for one metric; unknown values sit at the median. */
+function rankScores(items, pick) {
+  const scores = new Map()
+  const usable = items.filter(item => {
+    const value = pick(item)
+    return typeof value === 'number' && Number.isFinite(value)
+  })
+  const sorted = usable.slice().sort((a, b) => pick(a) - pick(b))
+  const span = Math.max(1, sorted.length - 1)
+  sorted.forEach((item, index) => scores.set(item.code, (index / span) * 100))
+  return code => (scores.has(code) ? scores.get(code) : 50)
+}
+
+/**
+ * Split every sector into "heat now" and "room to run".
+ *
+ * Heat reads what already happened (change, main-force flow, limit-ups, breadth,
+ * mentions). Outlook reads what usually leads price: money arriving faster than
+ * the move, volume lifting, mentions accelerating, a low 20-day position and a
+ * five-day trend that is turning up.
+ */
+export function scoreHotspots(rows, msgCount) {
+  const withMsg = rows.map(row => ({ ...row, messages: msgCount.get(row.code) || 0 }))
+  const pct = rankScores(withMsg, row => row.pct)
+  const flow = rankScores(withMsg, row => row.mainNet)
+  const limit = rankScores(withMsg, row => row.limitUp)
+  const breadth = rankScores(withMsg, row => row.ratio)
+  const msg = rankScores(withMsg, row => row.messages)
+  const flowRatio = rankScores(withMsg, row => row.flowRatio)
+  const volume = rankScores(withMsg, row => row.volumeRatio)
+  const lowPosition = rankScores(withMsg, row => (row.position20 === null ? null : 1 - row.position20))
+  const reversal = rankScores(withMsg, row => (row.pct5 === null ? null : row.pct - row.pct5 / 5))
+  const scored = withMsg.map(row => {
+    const code = row.code
+    const current = pct(code) * 0.3 + flow(code) * 0.22 + limit(code) * 0.18 + breadth(code) * 0.15 + msg(code) * 0.15
+    const forward = flowRatio(code) * 0.28 + volume(code) * 0.2 + msg(code) * 0.18 + lowPosition(code) * 0.18 + reversal(code) * 0.16
+    return { ...row, current: Math.round(current), forward: Math.round(forward) }
+  })
+  scored.sort((a, b) => b.current - a.current)
+  const midCurrent = scored.length > 0 ? scored[Math.floor(scored.length / 2)].current : 50
+  const forwards = scored.map(row => row.forward).sort((a, b) => a - b)
+  const midForward = forwards.length > 0 ? forwards[Math.floor(forwards.length / 2)] : 50
+  return scored.map(row => ({
+    ...row,
+    quadrant:
+      row.current >= midCurrent
+        ? row.forward >= midForward
+          ? 'core'
+          : 'fading'
+        : row.forward >= midForward
+          ? 'next'
+          : 'idle',
+  }))
+}
+
+/** Structural metrics for the hottest sectors, ready for {@link scoreHotspots}. */
+export async function fetchBoardHeat(limit = 20) {
+  return memo(`heat:${limit}`, 45_000, async () => {
+    const [industry, concept, pools] = await Promise.all([fetchBoards('industry'), fetchBoards('concept'), fetchPools()])
+    const candidates = industry
+      .map(board => ({ ...board, kind: '行业' }))
+      .concat(concept.map(board => ({ ...board, kind: '概念' })))
+      .filter(board => board.pct !== null)
+      .sort((a, b) => b.pct - a.pct)
+      .slice(0, limit)
+    const poolCodes = new Set(pools.upCodes || [])
+    const counts = pools.industryCounts || {}
+    const rows = await mapLimit(candidates, 4, async board => {
+      let position20 = null
+      let pct5 = null
+      const bars = await fetchKline(`90.${board.code}`, 30, 'day').catch(() => [])
+      if (Array.isArray(bars) && bars.length >= 6) {
+        const closes = bars.map(bar => bar.close).filter(value => Number.isFinite(value))
+        if (closes.length >= 6) {
+          const last = closes[closes.length - 1]
+          const window = closes.slice(-20)
+          const min = Math.min(...window)
+          const max = Math.max(...window)
+          position20 = max > min ? (last - min) / (max - min) : null
+          const base = closes[closes.length - 6]
+          pct5 = base > 0 ? (last / base - 1) * 100 : null
+        }
+      }
+      let limitUp = board.kind === '行业' ? counts[board.name] || 0 : null
+      if (board.kind === '概念') {
+        const members = await fetchBoardStocks(board.code, 100, 'f3').catch(() => ({ stocks: [] }))
+        if (Array.isArray(members.stocks) && members.stocks.length > 0) {
+          limitUp = members.stocks.filter(stock => poolCodes.has(stock.code)).length
+        }
+      }
+      return {
+        ...board,
+        limitUp,
+        position20,
+        pct5,
+        flowRatio: board.amount !== null && board.amount > 0 && board.mainNet !== null ? (board.mainNet / board.amount) * 100 : null,
+      }
+    })
+    return { asOf: Date.now(), rows, stats: { limitUp: pools.limitUp, limitDown: pools.limitDown, brokenRate: pools.brokenRate } }
   })
 }
 

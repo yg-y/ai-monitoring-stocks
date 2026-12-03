@@ -33,6 +33,7 @@ plugin_manager  install_bundle  target=github:yg-y/ai-monitoring-stocks
 | 市场情绪 | 涨跌家数、涨停/跌停、炸板率、连板梯队、0–100 情绪分 | 5 秒 |
 | 推荐板块 | 行业与概念板块按「涨幅 + 主力净流入 + 上涨宽度 + 5日动量」打分，点击进入成分股 | 20 秒 |
 | 板块走势 | 前 50 个板块的当日涨跌幅曲线（09:30–15:00），末端标注板块名，可按天回看最近 30 天 | 60 秒 |
+| 热点雷达 | 板块「当前热度 × 前瞻空间」四象限 + 7×24 快讯流（自动标注板块与个股） | 60 秒 |
 | 推荐个股 | 候选池 → 多策略打分 → 技术面复核，附命中标签与理由 | 45 秒 |
 | 自选盯盘 | 实时价、涨跌幅、量比、主力净额、命中信号；支持代码或名称搜索 | 3–30 秒 |
 | 我的持仓 | 模拟账户总资产、市值、浮动盈亏，点击持仓回到个股 | 随快照 |
@@ -76,6 +77,23 @@ plugin_manager  install_bundle  target=github:yg-y/ai-monitoring-stocks
   而不是通用错误。
 
 当前 30 天存储规模：60 个板块 × 5 个交易日 ≈ 790 KB，满 30 天约 4–5 MB。
+
+## 热点雷达
+
+两个问题，两根轴：
+
+- **当前热度（X）**：已经发生的事——涨幅、主力净额、涨停家数、上涨宽度、消息提及数，在候选集内做排名打分，权重 0.30 / 0.22 / 0.18 / 0.15 / 0.15。
+- **前瞻空间（Y）**：通常领先价格的事——资金流入强度（净额/成交额）、量能抬升（量比）、消息提及加速、20 日位置偏低、五日趋势拐头，权重 0.28 / 0.20 / 0.18 / 0.18 / 0.16。
+
+四象限分别是 **核心热点**（又热又有空间）、**接棒候选**（钱先到、价未动）、**高位退潮**（热但透支）、**蛰伏**。点气泡或列表行直接进该板块成分股。
+
+数据：
+
+- 板块：东财行业 + 概念列表（涨幅、主力、宽度、量比、换手）
+- 板块涨停家数：行业板块直接用涨停池的 `hybk` 分组，零成本；概念板块与其成分股求交集（有缓存），保证数字是真的
+- 位置：板块 20 日 K 线（缓存 4 分钟）
+- 快讯：东财 7×24（`kuaixun`）+ 新浪 7×24，合并去重按时间倒序；每条标题与板块词典、新浪 `ext.stocks` 做实体匹配，所以会出现 `12:13 中石油联合宇树布局雄安… [机器人] [雄安新区]`
+- **它不是什么**：不是价格预测。前瞻轴只是对领先指标排序，从不说某个板块会涨。
 
 ## 板块走势
 
@@ -195,6 +213,7 @@ Host 半对每个源做缓存（行情 2.5 秒、板块 20 秒、K 线 4 分钟�
 - `GET /ashare-radar/api/search?q=宁德`
 - `GET /ashare-radar/api/detail?code=600519&period=trend|trend5|day|week|month|m60|m30|m15|m5|m1&adjust=0|1|2&fresh=0|1` — 分时（含涨跌停价）或 K 线，附快照
 - `GET /ashare-radar/api/sector-trend?date=2026-11-10&codes=BK0459,BK1340` — 板块当日曲线（日切，含 30 天日期索引）
+- `GET /ashare-radar/api/hotspot?limit=20` — 热度/前瞻打分后的板块 + 已标注的快讯流
 - `GET /ashare-radar/api/board?code=BK0459&sort=f3|f62|f10|f8|f22|f20&limit=50` — 板块成分股
 - `GET /ashare-radar/api/flow?code=600519[&secid=1.000001]` — 今日分时资金流 + 近 5 日
 - `GET /ashare-radar/api/news?code=600519&name=贵州茅台` — 个股新闻 + 公司公告
@@ -204,7 +223,7 @@ Host 半对每个源做缓存（行情 2.5 秒、板块 20 秒、K 线 4 分钟�
 Agent 工具 `ashare_radar`：
 
 ```
-action: overview | quote | recommend | strategy | board | analyze | diagnose
+action: overview | quote | recommend | strategy | board | analyze | diagnose | hotspot
 codes?: ["600519"]   limit?: 8
 ```
 

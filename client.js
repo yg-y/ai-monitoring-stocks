@@ -73,6 +73,25 @@ window.__ModuleLoader__.load({
         'sector.width': '涨家数',
         'sector.5d': '5日',
         'sector.empty': '板块数据加载中',
+        'hot.title': '热点雷达',
+        'hot.limitUp': '涨停',
+        'hot.rate': '炸板率',
+        'hot.hotTitle': '当前最热',
+        'hot.nextTitle': '接下来有空间',
+        'hot.limit': '涨停',
+        'hot.flow': '资金',
+        'hot.pos': '位置',
+        'hot.now': '热度',
+        'hot.next': '前瞻',
+        'hot.axis.now': '当前热度 →',
+        'hot.axis.next': '前瞻潜力',
+        'hot.q.core': '核心热点',
+        'hot.q.next': '接棒候选',
+        'hot.q.fading': '高位退潮',
+        'hot.q.idle': '蛰伏',
+        'hot.mapNote': 'X 轴=已发生的热度（涨幅/资金/涨停/宽度/消息），Y 轴=资金先行与低位给出的空间',
+        'hot.empty': '暂无热点数据',
+        'hot.error': '热点加载失败',
         'trend.title': '板块走势',
         'trend.today': '今天',
         'trend.empty': '该日暂无板块曲线，换一天或等开盘后再看',
@@ -305,6 +324,25 @@ window.__ModuleLoader__.load({
         'sector.width': 'Advancing',
         'sector.5d': '5d',
         'sector.empty': 'Loading sectors',
+        'hot.title': 'Hot radar',
+        'hot.limitUp': 'Limit-up',
+        'hot.rate': 'Broken',
+        'hot.hotTitle': 'Hottest now',
+        'hot.nextTitle': 'Room to run',
+        'hot.limit': ' limit-up',
+        'hot.flow': 'flow',
+        'hot.pos': 'pos',
+        'hot.now': 'heat',
+        'hot.next': 'outlook',
+        'hot.axis.now': 'heat now →',
+        'hot.axis.next': 'outlook',
+        'hot.q.core': 'core',
+        'hot.q.next': 'next up',
+        'hot.q.fading': 'fading',
+        'hot.q.idle': 'dormant',
+        'hot.mapNote': 'X = what already happened (change, flow, limit-ups, breadth, news); Y = room left from money arriving early and a low position',
+        'hot.empty': 'No hotspot data yet',
+        'hot.error': 'Hotspot request failed',
         'trend.title': 'Sector trend',
         'trend.today': 'Today',
         'trend.empty': 'No sector curve stored for this day yet',
@@ -910,6 +948,25 @@ window.__ModuleLoader__.load({
 .ar-chart-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .ar-legend{display:flex;gap:10px;font-size:10.5px;color:var(--dsw-alias-label-secondary);flex-wrap:wrap}
 .ar-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.ar-hot-grid{display:grid;grid-template-columns:minmax(280px,400px) 1fr;gap:14px;align-items:start;margin-top:4px}
+@media (max-width: 900px){.ar-hot-grid{grid-template-columns:1fr}}
+.ar-scatter{width:100%;height:auto;display:block}
+.ar-hot-map{min-width:0}
+.ar-hot-head{font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary);margin:6px 0 4px;letter-spacing:.02em}
+.ar-hot-row{display:grid;grid-template-columns:minmax(64px,1fr) auto auto auto auto 44px;gap:8px;align-items:center;width:100%;padding:3px 4px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;text-align:left;cursor:pointer}
+.ar-hot-row:hover{background:var(--dsw-alias-bg-layer-2)}
+.ar-hot-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ar-hot-kind{font-size:10px;color:var(--dsw-alias-label-secondary);opacity:.8}
+.ar-hot-pct{font-variant-numeric:tabular-nums;font-weight:600}
+.ar-hot-meta{font-size:10.5px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ar-hot-bar{height:4px;border-radius:2px;background:var(--dsw-alias-bg-layer-2);overflow:hidden;display:block}
+.ar-hot-bar i{display:block;height:100%;background:var(--ar-up);opacity:.65}
+.ar-hot-flash{margin-top:10px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px;display:flex;flex-direction:column;gap:4px}
+.ar-flash-row{display:flex;align-items:baseline;gap:8px;font-size:11.5px;min-width:0}
+.ar-flash-time{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;flex:0 0 auto;font-size:10.5px}
+.ar-flash-title{color:var(--dsw-alias-label-primary);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto;min-width:0}
+a.ar-flash-title:hover{text-decoration:underline}
+.ar-tag-hot{background:color-mix(in srgb,var(--ar-up) 16%,transparent);color:var(--ar-up);border-color:transparent;cursor:pointer}
 .ar-trend-chart{width:100%;height:auto;display:block;margin-top:2px}
 .ar-trend-reveal{transform-box:fill-box;transform-origin:0 0;animation:ar-trend-wipe 820ms cubic-bezier(.25,.7,.35,1) both}
 @keyframes ar-trend-wipe{from{transform:scaleX(0)}to{transform:scaleX(1)}}
@@ -1808,6 +1865,277 @@ window.__ModuleLoader__.load({
               ),
             )
           : null,
+      )
+    }
+
+    const HOT_QUADRANT = ['core', 'next', 'fading', 'idle']
+
+    function HotspotScatter(props) {
+      const { boards, t, onOpen } = props
+      const W = 400
+      const H = 250
+      const padX = 30
+      const padY = 22
+      const px = value => padX + (value / 100) * (W - padX * 2)
+      const py = value => H - padY - (value / 100) * (H - padY * 2)
+      const radius = board => {
+        const flow = Math.abs(board.mainNet === null || board.mainNet === undefined ? 0 : board.mainNet)
+        return 4 + Math.min(7, Math.sqrt(flow / 1e8) * 2.2)
+      }
+      return h(
+        'svg',
+        { className: 'ar-scatter', viewBox: '0 0 ' + W + ' ' + H, role: 'img' },
+        h('rect', {
+          x: padX,
+          y: padY,
+          width: W - padX * 2,
+          height: H - padY * 2,
+          fill: 'none',
+          stroke: 'var(--dsw-alias-border-l1)',
+          strokeWidth: 1,
+          rx: 6,
+        }),
+        h('line', {
+          x1: px(50),
+          x2: px(50),
+          y1: padY,
+          y2: H - padY,
+          stroke: 'var(--dsw-alias-border-l2)',
+          strokeWidth: 1,
+          strokeDasharray: '3 4',
+        }),
+        h('line', {
+          x1: padX,
+          x2: W - padX,
+          y1: py(50),
+          y2: py(50),
+          stroke: 'var(--dsw-alias-border-l2)',
+          strokeWidth: 1,
+          strokeDasharray: '3 4',
+        }),
+        h('text', { x: padX + 4, y: padY + 11, fontSize: 9, fill: 'var(--dsw-alias-label-secondary)', opacity: 0.85 }, t('hot.q.core')),
+        h(
+          'text',
+          { x: W - padX - 4, y: padY + 11, textAnchor: 'end', fontSize: 9, fill: 'var(--dsw-alias-label-secondary)', opacity: 0.85 },
+          t('hot.q.fading'),
+        ),
+        h('text', { x: padX + 4, y: H - padY - 5, fontSize: 9, fill: 'var(--dsw-alias-label-secondary)', opacity: 0.85 }, t('hot.q.idle')),
+        h(
+          'text',
+          { x: W - padX - 4, y: H - padY - 5, textAnchor: 'end', fontSize: 9, fill: 'var(--dsw-alias-label-secondary)', opacity: 0.85 },
+          t('hot.q.next'),
+        ),
+        h(
+          'text',
+          { x: W - padX, y: H - 6, textAnchor: 'end', fontSize: 9, fill: 'var(--dsw-alias-label-secondary)', opacity: 0.7 },
+          t('hot.axis.now'),
+        ),
+        h(
+          'text',
+          { x: 6, y: padY + 4, fontSize: 9, fill: 'var(--dsw-alias-label-secondary)', opacity: 0.7, transform: 'rotate(-90 6 ' + (padY + 4) + ')' },
+          t('hot.axis.next'),
+        ),
+        boards.map((board, index) =>
+          h(
+            'circle',
+            {
+              key: board.code,
+              cx: px(board.current),
+              cy: py(board.forward),
+              r: radius(board),
+              fill: board.pct !== null && board.pct !== undefined && board.pct >= 0 ? 'var(--ar-up)' : 'var(--ar-down)',
+              fillOpacity: index < 6 ? 0.85 : 0.45,
+              stroke: 'var(--dsw-alias-bg-layer-1)',
+              strokeWidth: 1,
+              style: { cursor: 'pointer' },
+              onClick: () => onOpen(board),
+            },
+            h(
+              'title',
+              null,
+              board.name +
+                ' · ' +
+                t('hot.now') +
+                ' ' +
+                board.current +
+                ' / ' +
+                t('hot.next') +
+                ' ' +
+                board.forward +
+                (board.pct === null || board.pct === undefined ? '' : ' · ' + board.pct.toFixed(2) + '%'),
+            ),
+          ),
+        ),
+        boards.slice(0, 5).map(board =>
+          h(
+            'text',
+            {
+              key: 'l' + board.code,
+              x: px(board.current) + radius(board) + 3,
+              y: py(board.forward) + 3,
+              fontSize: 8.5,
+              fill: 'var(--dsw-alias-label-secondary)',
+            },
+            board.name.length > 4 ? board.name.slice(0, 4) : board.name,
+          ),
+        ),
+      )
+    }
+
+    function HotspotCard(props) {
+      const { t, trading, onOpenBoard } = props
+      const [data, setData] = useState(null)
+      const [error, setError] = useState(null)
+
+      useEffect(() => {
+        let cancelled = false
+        const controller = new AbortController()
+        const load = async () => {
+          try {
+            const response = await fetch(endpoint(API + '/hotspot?limit=20&t=' + Date.now()), {
+              cache: 'no-store',
+              signal: controller.signal,
+            })
+            if (!response.ok) throw new Error('HTTP ' + response.status)
+            const body = await response.json()
+            if (cancelled || body === null || typeof body !== 'object') return
+            setData(body)
+            setError(null)
+          } catch (cause) {
+            if (cancelled || (cause && cause.name === 'AbortError')) return
+            setError(cause instanceof Error ? cause.message : String(cause))
+          }
+        }
+        load()
+        const timer = window.setInterval(() => {
+          if (!document.hidden) load()
+        }, trading ? 60000 : 300000)
+        return () => {
+          cancelled = true
+          controller.abort()
+          window.clearInterval(timer)
+        }
+      }, [trading])
+
+      const boards = data !== null && Array.isArray(data.boards) ? data.boards : []
+      const flash = data !== null && Array.isArray(data.flash) ? data.flash : []
+      const stats = data !== null && data.stats !== undefined && data.stats !== null ? data.stats : null
+      const hot = boards.slice(0, 6)
+      const ahead = boards
+        .filter(board => board.quadrant === 'next' || board.quadrant === 'core')
+        .sort((a, b) => b.forward - a.forward)
+        .slice(0, 5)
+      const tagged = flash
+        .slice()
+        .sort((a, b) => {
+          const score = item => (item.boards.length > 0 ? 2 : 0) + (item.stocks.length > 0 ? 1 : 0)
+          return score(b) - score(a)
+        })
+        .slice(0, 6)
+
+      const row = board =>
+        h(
+          'button',
+          { type: 'button', className: 'ar-hot-row', key: board.code, onClick: () => onOpenBoard(board) },
+          h('span', { className: 'ar-hot-name' }, board.name),
+          h('span', { className: 'ar-hot-kind' }, board.kind),
+          h('span', { className: 'ar-hot-pct ' + toneOf(board.pct) }, pctText(board.pct)),
+          h('span', { className: 'ar-hot-meta' }, (board.limitUp === null || board.limitUp === undefined ? '—' : board.limitUp) + t('hot.limit')),
+          h(
+            'span',
+            { className: 'ar-hot-meta' },
+            board.mainNet === null || board.mainNet === undefined ? '—' : (board.mainNet / 1e8).toFixed(1) + '亿',
+          ),
+          h(
+            'span',
+            { className: 'ar-hot-bar', title: t('hot.next') + ' ' + board.forward },
+            h('i', { style: { width: Math.max(4, board.forward) + '%' } }),
+          ),
+        )
+
+      return h(
+        Card,
+        {
+          title: t('hot.title'),
+          aside:
+            stats === null
+              ? null
+              : h(
+                  'div',
+                  { className: 'ar-card-note' },
+                  t('hot.limitUp') + ' ' + stats.limitUp + ' · ' + t('hot.rate') + ' ' + Math.round(stats.brokenRate * 1000) / 10 + '%',
+                ),
+        },
+        error === null ? null : h('div', { className: 'ar-legend' }, h('span', { className: 'ar-flag ar-warn' }, t('hot.error') + '：' + error)),
+        boards.length === 0
+          ? h('div', { className: 'ar-empty' }, error === null ? t('loading') : t('hot.empty'))
+          : h(
+              'div',
+              { className: 'ar-hot-grid' },
+              h(
+                'div',
+                { className: 'ar-hot-map' },
+                h(HotspotScatter, { boards, t, onOpen: onOpenBoard }),
+                h('div', { className: 'ar-card-note' }, t('hot.mapNote')),
+              ),
+              h(
+                'div',
+                null,
+                h('div', { className: 'ar-hot-head' }, t('hot.hotTitle')),
+                hot.map(board => row(board)),
+                h('div', { className: 'ar-hot-head' }, t('hot.nextTitle')),
+                ahead.map(board =>
+                  h(
+                    'button',
+                    { type: 'button', className: 'ar-hot-row', key: 'a' + board.code, onClick: () => onOpenBoard(board) },
+                    h('span', { className: 'ar-hot-name' }, board.name),
+                    h('span', { className: 'ar-hot-kind' }, board.kind),
+                    h(
+                      'span',
+                      { className: 'ar-hot-meta' },
+                      t('hot.flow') + ' ' + (board.flowRatio === null || board.flowRatio === undefined ? '—' : board.flowRatio.toFixed(1) + '%'),
+                    ),
+                    h(
+                      'span',
+                      { className: 'ar-hot-meta' },
+                      t('hot.pos') + ' ' + (board.position20 === null || board.position20 === undefined ? '—' : Math.round(board.position20 * 100) + '%'),
+                    ),
+                    h('span', { className: 'ar-hot-bar', title: t('hot.next') + ' ' + board.forward }, h('i', { style: { width: Math.max(4, board.forward) + '%' } })),
+                  ),
+                ),
+              ),
+            ),
+        tagged.length === 0
+          ? null
+          : h(
+              'div',
+              { className: 'ar-hot-flash' },
+              tagged.map(item =>
+                h(
+                  'div',
+                  { className: 'ar-flash-row', key: item.at + item.title },
+                  h('span', { className: 'ar-flash-time' }, item.time),
+                  item.url === null || item.url === undefined
+                    ? h('span', { className: 'ar-flash-title' }, item.title)
+                    : h('a', { className: 'ar-flash-title', href: item.url, target: '_blank', rel: 'noreferrer' }, item.title),
+                  item.boards.map(board =>
+                    h(
+                      'button',
+                      {
+                        key: 'b' + board.code,
+                        type: 'button',
+                        className: 'ar-tag ar-tag-hot',
+                        onClick: () => onOpenBoard(board),
+                      },
+                      board.name,
+                    ),
+                  ),
+                  item.stocks.slice(0, 2).map(stock =>
+                    h('span', { key: 's' + stock.code, className: 'ar-tag' }, stock.name),
+                  ),
+                ),
+              ),
+            ),
       )
     }
 
@@ -4621,6 +4949,7 @@ window.__ModuleLoader__.load({
                 h(SentimentCard, { t, sentiment: snap.sentiment }),
                 h(SectorCard, { t, sectors: snap.sectors, kind, onKind: setKind, onOpen: openBoard }),
                 h(SectorTrendCard, { t, trading }),
+                h(HotspotCard, { t, trading, onOpenBoard: openBoard }),
                 h(PickCard, {
                   t,
                   picks: snap.picks,

@@ -24,6 +24,9 @@ import {
   fetchSpark,
   fetchStockBoards,
   fetchBoardTrends,
+  fetchBoardHeat,
+  fetchNewsFlash,
+  scoreHotspots,
   fetchTrend,
   mapLimit,
   clockNow,
@@ -290,6 +293,33 @@ async function streamAnalysis(llm, candidates, basePrompt, hooks) {
   return { text: '', truncated, route: null, failure: lastFailure }
 }
 
+/** Flash tape tagged with the boards and stocks it actually mentions. */
+async function composeHotspot(limit) {
+  const [heat, flash] = await Promise.all([fetchBoardHeat(limit), fetchNewsFlash(40)])
+  const boards = heat.rows.map(row => ({ code: row.code, name: row.name }))
+  const mentions = new Map()
+  const tagged = flash.map(item => {
+    const matched = []
+    for (const board of boards) {
+      if (board.name.length < 2) continue
+      if (item.title.indexOf(board.name) !== -1) matched.push(board)
+    }
+    for (const board of matched) mentions.set(board.code, (mentions.get(board.code) || 0) + 1)
+    return { ...item, boards: matched.slice(0, 3) }
+  })
+  const codes = [...new Set(tagged.flatMap(item => item.stocks))]
+  const names = new Map()
+  if (codes.length > 0) {
+    const rows = await quotes(codes.slice(0, 20)).catch(() => [])
+    for (const row of rows) names.set(row.code, row.name)
+  }
+  const withStocks = tagged.map(item => ({
+    ...item,
+    stocks: item.stocks.map(code => ({ code, name: names.get(code) || code })),
+  }))
+  return { asOf: Date.now(), stats: heat.stats, boards: scoreHotspots(heat.rows, mentions), flash: withStocks }
+}
+
 function mountRoutes(hostCtx) {
   const routes = [
     hostCtx.webServer.register({
@@ -464,6 +494,14 @@ function mountRoutes(hostCtx) {
         const stored = readDay(date)
         const series = stored === null ? [] : Object.values(stored.series).map(entry => ({ code: entry.code, name: entry.name, points: entry.points }))
         return { asOf: Date.now(), date, today, dates: listDates(), series, stored: stored !== null, fetchDays }
+      }),
+    }),
+    hostCtx.webServer.register({
+      kind: 'exact',
+      path: `${API}/hotspot`,
+      handler: routeHandler(async url => {
+        const limit = Math.min(30, Math.max(8, Number(url.searchParams.get('limit')) || 20))
+        return composeHotspot(limit)
       }),
     }),
     hostCtx.webServer.register({
@@ -645,8 +683,8 @@ function mountTool(hostCtx) {
       properties: {
         action: {
           type: 'string',
-          enum: ['overview', 'quote', 'recommend', 'strategy', 'board', 'analyze', 'diagnose'],
-          description: 'overview=全市场概览, quote=指定代码行情, recommend=板块与个股推荐, strategy=策略说明, board=某板块成分股, analyze=AI 多维上涨空间分析, diagnose=检查当前模型是否可用（AI 面板报错时用）',
+          enum: ['overview', 'quote', 'recommend', 'strategy', 'board', 'analyze', 'diagnose', 'hotspot'],
+          description: 'overview=全市场概览, quote=指定代码行情, recommend=板块与个股推荐, strategy=策略说明, board=某板块成分股, analyze=AI 多维上涨空间分析, diagnose=检查当前模型是否可用（AI 面板报错时用）, hotspot=当前市场热点与板块前瞻',
         },
         code: {
           type: 'string',
@@ -681,6 +719,45 @@ function mountTool(hostCtx) {
       const action = typeof input.action === 'string' ? input.action : 'overview'
       if (action === 'strategy') {
         return { summary: toolText('strategy'), strategies: describeStrategies() }
+      }
+      if (action === 'hotspot') {
+        const spot = await composeHotspot(20)
+        const label = { core: '核心热点', next: '接棒候选', fading: '高位退潮', idle: '蛰伏' }
+        const hot = spot.boards.slice(0, 6)
+        const next = spot.boards
+          .filter(row => row.quadrant === 'next' || row.quadrant === 'core')
+          .sort((a, b) => b.forward - a.forward)
+          .slice(0, 5)
+        const lines = [
+          '【' + clockNow().time + ' 热点雷达】涨停 ' + spot.stats.limitUp + ' / 跌停 ' + spot.stats.limitDown + ' / 炸板率 ' + Math.round(spot.stats.brokenRate * 1000) / 10 + '%',
+          '当前最热：',
+        ]
+        for (const row of hot) {
+          lines.push(
+            '- ' + row.name + '（' + row.kind + '）' + (row.pct === null ? '—' : row.pct.toFixed(2) + '%') +
+              ' 涨停' + (row.limitUp === null ? '—' : row.limitUp) +
+              ' 主力' + (row.mainNet === null ? '—' : (row.mainNet / 1e8).toFixed(1) + '亿') +
+              ' 热度' + row.current + ' 前瞻' + row.forward + ' · ' + label[row.quadrant],
+          )
+        }
+        lines.push('接下来有空间：')
+        for (const row of next) {
+          lines.push(
+            '- ' + row.name + ' 前瞻' + row.forward + '（资金占比' + (row.flowRatio === null ? '—' : row.flowRatio.toFixed(1) + '%') +
+              ' 量比' + (row.volumeRatio === null ? '—' : row.volumeRatio) +
+              ' 20日位置' + (row.position20 === null ? '—' : Math.round(row.position20 * 100) + '%') + '）',
+          )
+        }
+        const flash = spot.flash.slice(0, 4)
+        if (flash.length > 0) {
+          lines.push('消息面：')
+          for (const item of flash) {
+            const tags = item.boards.map(board => '[' + board.name + ']').join('')
+            lines.push('- ' + item.time + ' ' + item.title.slice(0, 42) + (tags === '' ? '' : ' ' + tags))
+          }
+        }
+        lines.push('热度=已发生的涨幅/资金/涨停/宽度/消息；前瞻=资金领先、量能抬升、消息加速、低位与五日拐头。仅为规则计算，不构成投资建议。')
+        return { summary: lines.join('\n'), hotspot: spot }
       }
       if (action === 'diagnose') {
         const llm = hostCtx.get('llm')

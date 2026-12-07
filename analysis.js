@@ -334,3 +334,60 @@ function numberText(value, unit = '', signed = false) {
   const text = Math.abs(value) >= 100 ? String(Math.round(value)) : value.toFixed(2)
   return (signed && value > 0 ? '+' : '') + text + unit
 }
+
+/** Every balanced top-level `{...}` block, string-aware, in order. */
+function balancedObjects(source) {
+  const blocks = []
+  let depth = 0
+  let start = -1
+  let inString = false
+  let escaped = false
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index]
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (character === '\\') {
+      escaped = true
+      continue
+    }
+    if (character === '"') {
+      inString = !inString
+      continue
+    }
+    if (inString) continue
+    if (character === '{') {
+      if (depth === 0) start = index
+      depth += 1
+    } else if (character === '}') {
+      depth -= 1
+      if (depth === 0 && start !== -1) {
+        blocks.push(source.slice(start, index + 1))
+        start = -1
+      }
+      if (depth < 0) depth = 0
+    }
+  }
+  return blocks
+}
+
+/**
+ * Foremost-tolerant parse for forecast answers: models sometimes emit fenced
+ * JSON, trailing commas, or two objects back to back.
+ */
+export function parseForecast(text) {
+  if (typeof text !== 'string' || text.trim() === '') return null
+  const complete = value => value !== null && typeof value === 'object' && (typeof value.summary === 'string' || value.direction !== undefined)
+  const direct = parseAnalysis(text)
+  if (complete(direct)) return direct
+  let body = text.trim()
+  const fence = body.match(/```(?:json)?\s*([\s\S]*?)```/)
+  if (fence !== null) body = fence[1]
+  const cleaned = body.replace(/,\s*([}\]])/g, '$1')
+  const parsed = balancedObjects(cleaned)
+    .map(block => tryParse(block))
+    .filter(value => value !== null && typeof value === 'object')
+  const best = parsed.find(value => complete(value)) || parsed[0] || null
+  return best !== null ? best : direct
+}

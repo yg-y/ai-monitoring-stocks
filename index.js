@@ -9,7 +9,7 @@
  * persisted, and no credential is read.
  */
 
-import { ANALYSIS_QUESTION, BOARD_QUESTION, BOARD_SYSTEM_PROMPT, SYSTEM_PROMPT, buildBoardBrief, buildBrief, parseAnalysis } from './analysis.js'
+import { ANALYSIS_QUESTION, BOARD_QUESTION, BOARD_SYSTEM_PROMPT, SYSTEM_PROMPT, buildBoardBrief, buildBrief, parseAnalysis, parseForecast } from './analysis.js'
 import { listDates, mergeDay, readDay } from './sector-store.js'
 import {
   DEFAULT_WATCH,
@@ -437,7 +437,7 @@ async function prepareBoardForecast(hostCtx, body) {
     selection,
     board: { code, name: row.name, kind },
     question,
-    basePrompt: { system: BOARD_SYSTEM_PROMPT, messages, temperature: 0.35, maxTokens: 3600 },
+    basePrompt: { system: BOARD_SYSTEM_PROMPT, messages, temperature: 0.35, maxTokens: 4800 },
     candidates: await candidateRoutes(llm, selection),
   }
 }
@@ -741,9 +741,11 @@ function mountRoutes(hostCtx) {
               message: '模型服务不可用：' + result.failure.message + '（已尝试 ' + prepared.candidates.length + ' 个路由，可在设置里更换默认模型）',
               code: result.failure.code,
             })
+          } else if (result.text.trim() === '') {
+            send({ type: 'error', message: '模型没有返回正文（可能推理占用过多 token），请重试一次。' })
           } else {
             const isFollowUp = prepared.question !== BOARD_QUESTION
-            send({ type: 'done', truncated: result.truncated, parsed: isFollowUp ? null : parseAnalysis(result.text) })
+            send({ type: 'done', truncated: result.truncated, parsed: isFollowUp ? null : parseForecast(result.text) })
           }
         } catch (error) {
           send({ type: 'error', message: error instanceof Error ? error.message : String(error) })
@@ -1145,7 +1147,10 @@ function mountTool(hostCtx) {
         if (result.text === '' && result.failure !== null) {
           return { summary: '推演失败：' + result.failure.message + (result.failure.code ? '（' + result.failure.code + '）' : '') }
         }
-        const parsed = parseAnalysis(result.text)
+        if (result.text.trim() === '') {
+          return { summary: '模型没有返回正文（可能推理占用过多 token），请重试一次。' }
+        }
+        const parsed = parseForecast(result.text)
         if (parsed === null) return { summary: result.text }
         const lines = ['【板块推演】' + prepared.board.name + '（' + prepared.board.code + '，' + prepared.board.kind + '）']
         lines.push((parsed.summary || '') + '（' + (parsed.verdict || parsed.confidence || '—') + '）')

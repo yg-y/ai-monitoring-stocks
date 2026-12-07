@@ -3,3 +3,5 @@ node_modules/
 .DS_Store
 *.log
 payload.fixture.json
+tools/shots/client.js
+tools/*.png

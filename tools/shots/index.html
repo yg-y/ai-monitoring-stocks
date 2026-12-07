@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>A股盯盘台</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --dsw-alias-bg-base: #151517;
+        --dsw-alias-bg-layer-1: #232324;
+        --dsw-alias-bg-layer-2: #2c2c2e;
+        --dsw-alias-border-l1: #ffffff0f;
+        --dsw-alias-border-l2: #ffffff1f;
+        --dsw-alias-brand-primary: #f9fafb;
+        --dsw-alias-label-primary: #f9fafb;
+        --dsw-alias-label-secondary: #cfd3d6;
+        --dsw-alias-state-error-primary: #ec1313;
+        --dsw-alias-state-success-primary: #22c55e;
+        --dsw-alias-state-warn-primary: #f59e0b;
+        --dsw-alias-state-idle-primary: #d4d4d4;
+        --ar-up: #a78bfa;
+        --ar-down: #fb923c;
+      }
+      html, body { margin: 0; padding: 0; height: 100%; background: #151517; }
+      #root { height: 100%; }
+      #boot { color: #8b9099; font: 13px/1.5 -apple-system, "PingFang SC", sans-serif; padding: 24px; }
+    </style>
+    <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+  </head>
+  <body>
+    <div id="root"><div id="boot">loading…</div></div>
+    <script>
+      window.__shot = { loaded: null }
+      window.__ModuleLoader__ = {
+        load(module) {
+          window.__shot.loaded = module
+        },
+      }
+    </script>
+    <script src="client.js"></script>
+    <script>
+      const params = new URLSearchParams(location.search)
+      const view = params.get('view') || 'dashboard'
+      const boot = window.__shot.loaded
+      if (!boot) {
+        document.getElementById('boot').textContent = 'client module did not load'
+      } else {
+        const registered = []
+        const ctx = {
+          get: () => null,
+          effect(callback) {
+            try { callback() } catch (error) { /* ignore */ }
+            return () => {}
+          },
+          slots: {
+            inject(_key, callback) { callback(); return () => {} },
+            register(options, component) { registered.push({ options, component }); return () => {} },
+          },
+        }
+        boot.factory(name => {
+          if (name === 'react') return React
+          if (name === 'react-dom') return ReactDOM
+          throw new Error('unexpected require ' + name)
+        }).apply(ctx)
+        const entry = registered.find(item => item.options.name === 'main')
+        const root = document.getElementById('root')
+        root.innerHTML = ''
+        ReactDOM.createRoot(root).render(React.createElement(entry.component))
+
+        if (view === 'dashboard') {
+          // show a completed session: today is minutes old and would fill a fifth
+          // of the plot with curves
+          setTimeout(() => {
+            const chips = Array.from(document.querySelectorAll('.ar-period'))
+            const target = chips.find(chip => /^\d{2}-\d{2}$/.test(chip.textContent.trim()))
+            if (target) target.click()
+          }, 1600)
+        }
+        if (view === 'detail') {
+          setTimeout(() => {
+            const row = document.querySelector('.ar-watch-row')
+            if (row) row.click()
+            setTimeout(() => {
+              const periods = Array.from(document.querySelectorAll('.ar-periods button'))
+              const daily = periods.find(button => button.textContent.trim() === '日K')
+              if (daily) daily.click()
+            }, 2600)
+          }, 1800)
+        }
+      }
+    </script>
+  </body>
+</html>

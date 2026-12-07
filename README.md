@@ -312,6 +312,15 @@ codes?: ["600519"]   limit?: 8
   (¥1,000,000 start, 100-share lots); no broker, no real orders
 - Strategy signals describe rule hits only and are **not investment advice**
 
+## Development
+
+Two supporting tools live in `tools/` (not part of the runtime):
+
+- `node tools/render-check.mjs` — offline render regression: a fake module loader plus a mini React run the real `client.js` and assert the dashboard, sector list, sector outlook, chart interaction and paper trading; it ends with `harness ok`
+- `node tools/shot-server.mjs` — headless screenshots: mounts the bundle on a blank page and proxies the plugin API to the running Harness so Chrome `--headless` can capture the images used above
+
+See [tools/README.md](./tools/README.md).
+
 ## License
 
 MIT — see [LICENSE](./LICENSE). Market data comes from public endpoints of

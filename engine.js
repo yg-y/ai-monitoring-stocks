@@ -397,8 +397,16 @@ export async function fetchIndices() {
 
 export async function fetchBoards(kind = 'industry') {
   const fs = kind === 'concept' ? 'm:90+t:3' : 'm:90+t:2'
-  return memo(`boards:${kind}`, 20_000, async () => {
-    const { rows } = await clist({ pz: '100', po: '1', fid: 'f3', fs, fields: BOARD_FIELDS })
+  return memo(`boards:${kind}`, 45_000, async () => {
+    // Eastmoney caps a page at 100; walk the pages so every board is addressable.
+    const rows = []
+    let total = Number.POSITIVE_INFINITY
+    for (let page = 1; page <= 8; page += 1) {
+      const result = await clist({ pn: String(page), pz: '100', po: '1', fid: 'f3', fs, fields: BOARD_FIELDS })
+      total = result.total
+      rows.push(...result.rows)
+      if (result.rows.length < 100 || rows.length >= total) break
+    }
     return rows.map(row => {
       const up = num(row.f104)
       const down = num(row.f105)
@@ -740,11 +748,17 @@ export async function fetchPools(date) {
     ])
     const ladder = new Map()
     const industryCounts = new Map()
+    const industryMax = new Map()
+    const upBoards = {}
     for (const item of up.pool) {
       const board = num(item.lbc) || 1
       ladder.set(board, (ladder.get(board) || 0) + 1)
+      upBoards[String(item.c)] = board
       const industry = typeof item.hybk === 'string' ? item.hybk.trim() : ''
-      if (industry !== '') industryCounts.set(industry, (industryCounts.get(industry) || 0) + 1)
+      if (industry !== '') {
+        industryCounts.set(industry, (industryCounts.get(industry) || 0) + 1)
+        industryMax.set(industry, Math.max(industryMax.get(industry) || 0, board))
+      }
     }
     const top = up.pool
       .slice()
@@ -768,6 +782,8 @@ export async function fetchPools(date) {
       top,
       topDown: down.pool.slice(0, 5).map(item => ({ code: String(item.c), name: String(item.n || ''), pct: num(item.zdp) })),
       industryCounts: Object.fromEntries(industryCounts),
+      industryMax: Object.fromEntries(industryMax),
+      upBoards,
       upCodes: up.pool.map(item => String(item.c)),
     }
   })

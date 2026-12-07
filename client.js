@@ -65,7 +65,14 @@ window.__ModuleLoader__.load({
         'sentiment.ladder': '连板梯队',
         'sentiment.board': '板',
         'sentiment.empty': '暂无涨跌家数数据',
-        'sector.title': '推荐板块',
+        'sector.title': '板块',
+        'sector.search': '搜索板块名称或代码',
+        'sector.count': '个板块',
+        'sector.error': '板块列表加载失败',
+        'sector.sort.pct': '涨幅',
+        'sector.sort.flow': '资金',
+        'sector.sort.width': '宽度',
+        'sector.sort.score': '评分',
         'sector.industry': '行业',
         'sector.concept': '概念',
         'sector.leader': '领涨',
@@ -140,6 +147,15 @@ window.__ModuleLoader__.load({
         'positions.pnl': '浮盈',
         'positions.cash': '可用',
         'board.constituents': '成分股',
+        'board.f.button': 'AI 走势推演',
+        'board.f.up': '涨',
+        'board.f.flat': '平',
+        'board.f.down': '跌',
+        'board.f.range': '3 日区间',
+        'board.f.confidence': '置信度',
+        'board.f.trigger': '触发',
+        'board.f.invalidate': '失效',
+        'board.f.play': '打法',
         'board.empty': '暂无成分股',
         'board.noConstituents': '该板块没有成分股数据（多为统计类板块）',
         'board.total': '共',
@@ -317,7 +333,14 @@ window.__ModuleLoader__.load({
         'sentiment.ladder': 'Limit-up ladder',
         'sentiment.board': 'x',
         'sentiment.empty': 'No breadth data yet',
-        'sector.title': 'Recommended sectors',
+        'sector.title': 'Sectors',
+        'sector.search': 'Search board name or code',
+        'sector.count': 'boards',
+        'sector.error': 'Board list failed',
+        'sector.sort.pct': 'Change',
+        'sector.sort.flow': 'Flow',
+        'sector.sort.width': 'Breadth',
+        'sector.sort.score': 'Score',
         'sector.industry': 'Industry',
         'sector.concept': 'Theme',
         'sector.leader': 'Leader',
@@ -392,6 +415,15 @@ window.__ModuleLoader__.load({
         'positions.pnl': 'P/L',
         'positions.cash': 'Cash',
         'board.constituents': 'Constituents',
+        'board.f.button': 'AI outlook',
+        'board.f.up': 'Up',
+        'board.f.flat': 'Flat',
+        'board.f.down': 'Down',
+        'board.f.range': '3-day range',
+        'board.f.confidence': 'Confidence',
+        'board.f.trigger': 'Trigger',
+        'board.f.invalidate': 'Invalidate',
+        'board.f.play': 'Playbook',
         'board.empty': 'No constituents',
         'board.noConstituents': 'No constituents for this board (usually a computed board)',
         'board.total': '',
@@ -803,6 +835,11 @@ window.__ModuleLoader__.load({
 .ar-stat b{font-size:14px;font-variant-numeric:tabular-nums}
 .ar-stat span{font-size:11px;color:var(--dsw-alias-label-secondary)}
 .ar-spark{width:100%;height:34px;display:block;margin-top:6px}
+.ar-sector-tools{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.ar-sector-search{flex:1 1 auto;min-width:0;height:26px;border-radius:7px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:0 9px}
+.ar-sector-scroll{max-height:420px;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px}
+.ar-sector-row{content-visibility:auto;contain-intrinsic-size:auto 56px}
+@media (max-width:1080px){.ar-sector-scroll{grid-template-columns:minmax(0,1fr)}}
 .ar-sectors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}
 .ar-sector{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:7px 0;border-bottom:1px dashed var(--dsw-alias-border-l1)}
 .ar-sector:last-child,.ar-sector:nth-last-child(2){border-bottom:0}
@@ -950,6 +987,19 @@ window.__ModuleLoader__.load({
 .ar-chart-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .ar-legend{display:flex;gap:10px;font-size:10.5px;color:var(--dsw-alias-label-secondary);flex-wrap:wrap}
 .ar-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.ar-dir{display:flex;flex-direction:column;gap:4px}
+.ar-dir-bar{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--dsw-alias-bg-layer-2)}
+.ar-dir-bar i{display:block;height:100%}
+.ar-dir-up{background:var(--ar-up)}
+.ar-dir-flat{background:var(--dsw-alias-label-secondary);opacity:.45}
+.ar-dir-down{background:var(--ar-down)}
+.ar-dir-legend{display:flex;gap:14px;font-size:11px;font-variant-numeric:tabular-nums}
+.ar-seq{display:flex;gap:8px;flex-wrap:wrap}
+.ar-quant{display:flex;flex-direction:column;gap:3px;border-top:1px dashed var(--dsw-alias-border-l1);padding-top:6px}
+.ar-quant-row{display:flex;gap:8px;align-items:baseline;font-size:11.5px}
+.ar-quant-row b{font-weight:600;min-width:64px}
+.ar-quant-row em{font-style:normal;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary)}
+.ar-btn.ar-on{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l2);font-weight:600}
 .ar-hot-grid{display:grid;grid-template-columns:minmax(280px,400px) 1fr;gap:14px;align-items:start;margin-top:4px}
 @media (max-width: 900px){.ar-hot-grid{grid-template-columns:1fr}}
 .ar-scatter{width:100%;height:auto;display:block}
@@ -1330,33 +1380,127 @@ a.ar-flash-title:hover{text-decoration:underline}
 
     function SectorCard(props) {
       const { t, sectors, kind, onKind, onOpen } = props
-      const source = sectors || {}
-      const boards = (kind === 'concept' ? source.concept : source.industry) || []
+      const [query, setQuery] = useState('')
+      const [sort, setSort] = useState('pct')
+      const [list, setList] = useState(null)
+      const [error, setError] = useState(null)
+
+      useEffect(() => {
+        let cancelled = false
+        const controller = new AbortController()
+        const load = async () => {
+          try {
+            const response = await fetch(endpoint(API + '/sector-list?kind=' + kind + '&t=' + Date.now()), {
+              cache: 'no-store',
+              signal: controller.signal,
+            })
+            if (!response.ok) throw new Error('HTTP ' + response.status)
+            const body = await response.json()
+            if (cancelled || body === null || typeof body !== 'object') return
+            setList(Array.isArray(body.boards) ? body.boards : [])
+            setError(null)
+          } catch (cause) {
+            if (cancelled || (cause && cause.name === 'AbortError')) return
+            setError(cause instanceof Error ? cause.message : String(cause))
+          }
+        }
+        load()
+        const timer = window.setInterval(() => {
+          if (!document.hidden) load()
+        }, 60000)
+        return () => {
+          cancelled = true
+          controller.abort()
+          window.clearInterval(timer)
+        }
+      }, [kind])
+
+      const scored = new Map()
+      for (const board of (kind === 'concept' ? (sectors || {}).concept : (sectors || {}).industry) || []) {
+        scored.set(board.code, board.score)
+      }
+      const keyword = query.trim()
+      const rows = (list || [])
+        .map(board => ({ ...board, score: scored.get(board.code) }))
+        .filter(board => keyword === '' || board.name.indexOf(keyword) !== -1 || board.code.indexOf(keyword.toUpperCase()) !== -1)
+        .sort((a, b) => {
+          if (sort === 'flow') return (b.mainNet === null ? -Infinity : b.mainNet) - (a.mainNet === null ? -Infinity : a.mainNet)
+          if (sort === 'width') return (b.ratio === null ? -1 : b.ratio) - (a.ratio === null ? -1 : a.ratio)
+          if (sort === 'score') return (b.score === undefined ? -1 : b.score) - (a.score === undefined ? -1 : a.score)
+          return (b.pct === null ? -Infinity : b.pct) - (a.pct === null ? -Infinity : a.pct)
+        })
+
       const aside = h(
-        Segmented,
-        {
-          value: kind,
-          onChange: onKind,
-          options: [
-            { id: 'industry', label: t('sector.industry') },
-            { id: 'concept', label: t('sector.concept') },
-          ],
-        },
+        'div',
+        { className: 'ar-card-aside' },
+        h(
+          'div',
+          { className: 'ar-periods', role: 'tablist' },
+          [
+            { id: 'pct', key: 'sector.sort.pct' },
+            { id: 'flow', key: 'sector.sort.flow' },
+            { id: 'width', key: 'sector.sort.width' },
+            { id: 'score', key: 'sector.sort.score' },
+          ].map(option =>
+            h(
+              'button',
+              {
+                key: option.id,
+                type: 'button',
+                className: 'ar-period' + (sort === option.id ? ' ar-on' : ''),
+                onClick: () => setSort(option.id),
+              },
+              t(option.key),
+            ),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'ar-seg', role: 'tablist' },
+          [
+            { id: 'industry', key: 'sector.industry' },
+            { id: 'concept', key: 'sector.concept' },
+          ].map(option =>
+            h(
+              'button',
+              {
+                key: option.id,
+                type: 'button',
+                className: 'ar-period' + (kind === option.id ? ' ar-on' : ''),
+                onClick: () => onKind(option.id),
+              },
+              t(option.key),
+            ),
+          ),
+        ),
       )
+
       return h(
         Card,
         { title: t('sector.title'), aside },
-        boards === undefined || boards.length === 0
-          ? h('div', { className: 'ar-empty' }, t('sector.empty'))
+        h(
+          'div',
+          { className: 'ar-sector-tools' },
+          h('input', {
+            className: 'ar-sector-search',
+            value: query,
+            placeholder: t('sector.search'),
+            onChange: event => setQuery(event.target.value),
+          }),
+          h('span', { className: 'ar-card-note' }, (list === null ? '—' : rows.length) + ' ' + t('sector.count')),
+        ),
+        error === null ? null : h('div', { className: 'ar-legend' }, h('span', { className: 'ar-flag ar-warn' }, t('sector.error') + '：' + error)),
+        rows.length === 0
+          ? h('div', { className: 'ar-empty' }, list === null ? t('loading') : t('sector.empty'))
           : h(
               'div',
-              { className: 'ar-sectors' },
-              boards.map(board =>
+              { className: 'ar-sector-scroll' },
+              rows.map(board =>
                 h(
                   'div',
                   {
-                    className: 'ar-sector',
-                    key: board.code + board.name,
+                    className: 'ar-sector ar-sector-row',
+                    key: board.code,
                     role: 'button',
                     tabIndex: 0,
                     title: t('sector.hint'),
@@ -1372,7 +1516,7 @@ a.ar-flash-title:hover{text-decoration:underline}
                     'div',
                     { className: 'ar-sector-name' },
                     h('b', { title: board.name }, board.label || board.name),
-                    board.tags.indexOf('hot') !== -1 ? h('em', null, t('tag.hot')) : null,
+                    board.score === undefined ? null : h('em', { className: 'ar-tag ar-tag-up' }, String(board.score)),
                   ),
                   h('div', { className: 'ar-sector-pct ' + toneOf(board.pct) }, pctText(board.pct)),
                   h(
@@ -1380,12 +1524,9 @@ a.ar-flash-title:hover{text-decoration:underline}
                     { className: 'ar-sector-meta' },
                     h('span', null, t('sector.leader') + ' ' + (board.leader || '—') + ' ' + (board.leaderPct === null || board.leaderPct === undefined ? '' : pctText(board.leaderPct))),
                     h('span', { className: toneOf(board.mainNet) }, t('sector.flow') + ' ' + yi(board.mainNet)),
-                    board.fiveDayPct === null || board.fiveDayPct === undefined
-                      ? null
-                      : h('span', { className: toneOf(board.fiveDayPct) }, t('sector.5d') + ' ' + pctText(board.fiveDayPct)),
-                    h('span', null, t('sector.width') + ' ' + (board.up === null ? '—' : board.up) + '/' + (board.down === null ? '—' : board.down)),
+                    h('span', null, t('sector.width') + ' ' + (board.up === null || board.up === undefined ? '—' : board.up) + '/' + (board.down === null || board.down === undefined ? '—' : board.down)),
                   ),
-                  h('span', { className: 'ar-meter', style: { gridColumn: '1 / -1' } }, h('i', { style: { width: board.score + '%' } })),
+                  board.score === undefined ? null : h('span', { className: 'ar-meter', style: { gridColumn: '1 / -1' } }, h('i', { style: { width: board.score + '%' } })),
                 ),
               ),
             ),
@@ -3894,8 +4035,92 @@ a.ar-flash-title:hover{text-decoration:underline}
       )
     }
 
+    function BoardResult(props) {
+      const { t, data } = props
+      const tone = verdict => (verdict === '偏多' ? 'ar-up' : verdict === '偏空' ? 'ar-down' : 'ar-flat')
+      const num = value => (typeof value === 'number' ? value : '—')
+      const clamp = value => Math.max(0, Math.min(100, typeof value === 'number' ? value : 0))
+      const direction = data.direction !== null && typeof data.direction === 'object' ? data.direction : null
+      const expected = data.expected !== null && typeof data.expected === 'object' ? data.expected : null
+      const horizons = Array.isArray(data.horizons) ? data.horizons : []
+      const quant = Array.isArray(data.quant) ? data.quant : []
+      const levels = data.levels !== null && typeof data.levels === 'object' ? data.levels : null
+      return h(
+        'div',
+        { className: 'ar-ai-result' },
+        h(
+          'div',
+          { className: 'ar-ai-summary' },
+          h('p', null, data.summary || ''),
+          data.confidence === undefined || data.confidence === null ? null : h('span', { className: 'ar-card-note' }, t('board.f.confidence') + ' ' + data.confidence),
+        ),
+        direction === null
+          ? null
+          : h(
+              'div',
+              { className: 'ar-dir' },
+              h(
+                'div',
+                { className: 'ar-dir-bar' },
+                h('i', { className: 'ar-dir-up', style: { width: clamp(direction.up) + '%' } }),
+                h('i', { className: 'ar-dir-flat', style: { width: clamp(direction.flat) + '%' } }),
+                h('i', { className: 'ar-dir-down', style: { width: clamp(direction.down) + '%' } }),
+              ),
+              h(
+                'div',
+                { className: 'ar-dir-legend' },
+                h('span', { className: 'ar-up' }, t('board.f.up') + ' ' + num(direction.up) + '%'),
+                h('span', { className: 'ar-flat' }, t('board.f.flat') + ' ' + num(direction.flat) + '%'),
+                h('span', { className: 'ar-down' }, t('board.f.down') + ' ' + num(direction.down) + '%'),
+              ),
+            ),
+        expected === null
+          ? null
+          : h('div', { className: 'ar-ai-levels' }, h('span', null, t('board.f.range') + ' ' + num(expected.low) + '% ~ ' + num(expected.high) + '%')),
+        horizons.length === 0
+          ? null
+          : h(
+              'div',
+              { className: 'ar-seq' },
+              horizons.map(item =>
+                h('span', { key: item.label, className: 'ar-tag ' + tone(item.bias) }, (item.label || '') + ' ' + num(item.prob) + '%'),
+              ),
+            ),
+        h(AnalysisCards, { t, data: { ...data, levels: undefined } }),
+        levels === null
+          ? null
+          : h(
+              'div',
+              { className: 'ar-ai-levels' },
+              h('span', null, t('ai.support') + ' ' + num(levels.support)),
+              h('span', null, t('ai.resistance') + ' ' + num(levels.resistance)),
+              levels.trigger ? h('span', null, t('board.f.trigger') + ' ' + levels.trigger) : null,
+              levels.invalidate === undefined || levels.invalidate === null ? null : h('span', null, t('board.f.invalidate') + ' ' + num(levels.invalidate)),
+            ),
+        quant.length === 0
+          ? null
+          : h(
+              'div',
+              { className: 'ar-quant' },
+              quant.map((item, index) =>
+                h(
+                  'div',
+                  { className: 'ar-quant-row', key: 'q' + index },
+                  h('b', null, item.name || ''),
+                  h('em', null, item.value || ''),
+                  h('span', { className: 'ar-card-note' }, item.read || ''),
+                ),
+              ),
+            ),
+        data.playbook ? h('p', { className: 'ar-card-note' }, t('board.f.play') + '：' + data.playbook) : null,
+      )
+    }
+
     function AIPanel(props) {
       const { t, stock } = props
+      const path = typeof props.endpoint === 'string' ? props.endpoint : '/analyze'
+      const payload = props.payload !== undefined && props.payload !== null ? props.payload : { code: stock.code, name: stock.name }
+      const Result = typeof props.renderResult === 'function' ? props.renderResult : AnalysisCards
       const [turns, setTurns] = useState([])
       const [busy, setBusy] = useState(false)
       const [error, setError] = useState(null)
@@ -3914,10 +4139,10 @@ a.ar-flash-title:hover{text-decoration:underline}
         let parsed = null
         let wasTruncated = false
         try {
-          const response = await fetch(endpoint(API + '/analyze'), {
+          const response = await fetch(endpoint(API + path), {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ code: stock.code, name: stock.name, question, history }),
+            body: JSON.stringify({ ...payload, question, history }),
           })
           if (!response.ok) {
             const body = await response.json().catch(() => null)
@@ -3989,7 +4214,7 @@ a.ar-flash-title:hover{text-decoration:underline}
             : turn.followUp
               ? h('div', { className: 'ar-ai-answer', key: 'a' + index }, turn.content)
               : turn.parsed
-                ? h(AnalysisCards, { key: 'a' + index, t, data: turn.parsed })
+                ? h(Result, { key: 'a' + index, t, data: turn.parsed })
                 : h(
                     'div',
                     { className: 'ar-ai-fallback', key: 'a' + index },
@@ -4445,6 +4670,7 @@ a.ar-flash-title:hover{text-decoration:underline}
       const [sort, setSort] = useState('f3')
       const [data, setData] = useState(null)
       const [error, setError] = useState(null)
+      const [forecast, setForecast] = useState(false)
 
       useEffect(() => {
         let cancelled = false
@@ -4550,6 +4776,11 @@ a.ar-flash-title:hover{text-decoration:underline}
                     ),
                   ),
                 ),
+                h('button', {
+                  type: 'button',
+                  className: 'ar-btn' + (forecast ? ' ar-on' : ''),
+                  onClick: () => setForecast(value => !value),
+                }, t('board.f.button')),
                 h(
                   'span',
                   { className: 'ar-card-note' },
@@ -4564,6 +4795,14 @@ a.ar-flash-title:hover{text-decoration:underline}
                 ),
               ),
               error === null ? null : h('div', { className: 'ar-legend' }, h('span', { className: 'ar-flag ar-warn' }, error)),
+              forecast
+                ? h(AIPanel, {
+                    t,
+                    endpoint: '/board-forecast',
+                    payload: { code: board.code, name: board.name },
+                    renderResult: BoardResult,
+                  })
+                : null,
               stocks.length === 0
                 ? h(
                     'div',

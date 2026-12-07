@@ -31,7 +31,7 @@ plugin_manager  install_bundle  target=github:yg-y/ai-monitoring-stocks
 | --- | --- | --- |
 | 指数条 | 上证 / 深成 / 创业板 / 科创50 / 北证50，点击任一指数看分时与 K 线 | 3–30 秒（可选） |
 | 市场情绪 | 涨跌家数、涨停/跌停、炸板率、连板梯队、0–100 情绪分 | 5 秒 |
-| 推荐板块 | 行业与概念板块按「涨幅 + 主力净流入 + 上涨宽度 + 5日动量」打分，点击进入成分股 | 20 秒 |
+| 板块 | 行业 496 个 / 概念 567 个**全部**列出，支持按涨幅/资金/宽度/评分排序与名称搜索；点击进入成分股 | 60 秒 |
 | 板块走势 | 前 50 个板块的当日涨跌幅曲线（09:30–15:00），末端标注板块名，可按天回看最近 30 天 | 60 秒 |
 | 热点雷达 | 板块「当前热度 × 前瞻空间」四象限 + 7×24 快讯流（自动标注板块、个股与事件类型）；命中自选的快讯会进「盘中异动」 | 60 秒 |
 | 推荐个股 | 候选池 → 多策略打分 → 技术面复核，附命中标签与理由 | 45 秒 |
@@ -97,6 +97,17 @@ plugin_manager  install_bundle  target=github:yg-y/ai-monitoring-stocks
 - **联动异动**：快讯标题或新浪的关联个股命中你的自选/持仓时，Host 返回 `watchHits`，面板把它们并入「盘中异动」，并在雷达里单列「命中自选」。同一只票的重复消息按 `时间+标题` 去重。
 - **事件标签词典**：除板块名外，标题还会匹配一组事件词典——政策（国常会/降准/专项债/试点）、技术（量产/中试/国产替代/投产）、涨价、订单、资本（并购/回购/增持）、业绩（预增/扭亏）、风险（立案/减持/停产）。命中就贴标签，所以即使没有板块名的消息也不会被静默丢掉。
 - **它不是什么**：不是价格预测。前瞻轴只是对领先指标排序，从不说某个板块会涨。
+
+## 板块 AI 走势推演
+
+板块成分股弹窗里新增「AI 走势推演」按钮：点一下，Host 会把该板块的行情、资金、技术指标、板块宽度与消息面压成简报，交给模型按 A 股常见量化口径给出未来 1/3/5 日的走势推演。
+
+简报里包含：当日涨幅、成交额、主力净额及其占成交比、上涨/下跌家数、领涨股；MA5/10/20/60 与排列、20/60 日位置、20 日动量与波动率、MACD/KDJ/RSI、量比；近 5 日主力净额；板块内涨停家数与最高连板、上涨占比；近期命中该板块的快讯（含事件标签）；大盘情绪。
+
+输出是结构化 JSON：六维打分（趋势结构/资金/量能/位置空间/板块宽度/消息催化）、涨/平/跌概率、3 日区间（百分比）、1/3/5 日倾向、支撑压力与触发/失效位、量化口径说明、一句话打法。概率自洽（和为 100），并明确"不构成投资建议"。
+
+- `POST /ashare-radar/api/board-forecast`（NDJSON 流，body `{code, question?, history?}`）
+- 工具 `ashare_radar action=forecast board=BK0459`
 
 ## 板块走势
 
@@ -217,6 +228,8 @@ Host 半对每个源做缓存（行情 2.5 秒、板块 20 秒、K 线 4 分钟�
 - `GET /ashare-radar/api/detail?code=600519&period=trend|trend5|day|week|month|m60|m30|m15|m5|m1&adjust=0|1|2&fresh=0|1` — 分时（含涨跌停价）或 K 线，附快照
 - `GET /ashare-radar/api/sector-trend?date=2026-11-10&codes=BK0459,BK1340` — 板块当日曲线（日切，含 30 天日期索引）
 - `GET /ashare-radar/api/hotspot?limit=20` — 热度/前瞻打分后的板块 + 已标注的快讯流
+- `GET /ashare-radar/api/sector-list?kind=industry|concept` — 全量板块列表
+- `POST /ashare-radar/api/board-forecast` — 板块 AI 走势推演（NDJSON 流）
 - `GET /ashare-radar/api/board?code=BK0459&sort=f3|f62|f10|f8|f22|f20&limit=50` — 板块成分股
 - `GET /ashare-radar/api/flow?code=600519[&secid=1.000001]` — 今日分时资金流 + 近 5 日
 - `GET /ashare-radar/api/news?code=600519&name=贵州茅台` — 个股新闻 + 公司公告
@@ -226,7 +239,7 @@ Host 半对每个源做缓存（行情 2.5 秒、板块 20 秒、K 线 4 分钟�
 Agent 工具 `ashare_radar`：
 
 ```
-action: overview | quote | recommend | strategy | board | analyze | diagnose | hotspot
+action: overview | quote | recommend | strategy | board | analyze | diagnose | hotspot | forecast
 codes?: ["600519"]   limit?: 8
 ```
 

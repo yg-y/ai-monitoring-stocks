@@ -9,7 +9,7 @@
  * persisted, and no credential is read.
  */
 
-import { ANALYSIS_QUESTION, SYSTEM_PROMPT, buildBrief, parseAnalysis } from './analysis.js'
+import { ANALYSIS_QUESTION, BOARD_QUESTION, BOARD_SYSTEM_PROMPT, SYSTEM_PROMPT, buildBoardBrief, buildBrief, parseAnalysis } from './analysis.js'
 import { listDates, mergeDay, readDay } from './sector-store.js'
 import {
   DEFAULT_WATCH,
@@ -25,6 +25,7 @@ import {
   fetchStockBoards,
   fetchBoardTrends,
   fetchBoardHeat,
+  fetchPools,
   fetchNewsFlash,
   scoreHotspots,
   recordHeat,
@@ -353,6 +354,94 @@ async function composeHotspot(limit, watchCodes) {
   return { asOf: Date.now(), stats: heat.stats, boards: ranked, flash: withStocks, watchHits }
 }
 
+/** Gather one sector's data and assemble the forecast call. */
+async function prepareBoardForecast(hostCtx, body) {
+  const llm = hostCtx.get('llm')
+  if (llm === undefined || typeof llm.stream !== 'function') return { status: 503, error: '当前环境没有可用的大模型服务' }
+  let selection = null
+  try {
+    const service = hostCtx.get('agentDefaultModel')
+    selection = service !== undefined && typeof service.currentSelection === 'function' ? service.currentSelection() : null
+  } catch {
+    selection = null
+  }
+  if (selection === null || typeof selection.provider !== 'string' || typeof selection.model !== 'string') {
+    return { status: 503, error: '还没有设置默认模型，请先在设置里选择一个模型' }
+  }
+  const code = String(body && body.code ? body.code : '').trim().toUpperCase()
+  if (!/^BK\d{4}$/.test(code)) return { status: 400, error: '缺少有效的板块代码（BKxxxx）' }
+
+  const [industry, concept, pools, flash, daily] = await Promise.all([
+    fetchBoards('industry').catch(() => []),
+    fetchBoards('concept').catch(() => []),
+    fetchPools().catch(() => ({ upCodes: [], industryCounts: {}, industryMax: {}, upBoards: {} })),
+    fetchNewsFlash(40).catch(() => []),
+    fetchKline(`90.${code}`, 60, 'day').catch(() => []),
+  ])
+  const industryHit = industry.find(board => board.code === code)
+  const conceptHit = concept.find(board => board.code === code)
+  const row = industryHit || conceptHit
+  if (row === undefined) return { status: 404, error: '没有找到该板块，可能已更名或下线' }
+  const kind = industryHit !== undefined ? '行业' : '概念'
+  const upCodes = new Set(pools.upCodes || [])
+  let limitUp = null
+  let boardMax = null
+  if (kind === '行业') {
+    limitUp = (pools.industryCounts || {})[row.name] === undefined ? 0 : pools.industryCounts[row.name]
+    boardMax = (pools.industryMax || {})[row.name] === undefined ? null : pools.industryMax[row.name]
+  } else {
+    const members = await fetchBoardStocks(code, 200, 'f3').catch(() => ({ stocks: [] }))
+    if (Array.isArray(members.stocks) && members.stocks.length > 0) {
+      limitUp = members.stocks.filter(stock => upCodes.has(stock.code)).length
+      let top = 0
+      for (const stock of members.stocks) {
+        const ladder = (pools.upBoards || {})[stock.code]
+        if (typeof ladder === 'number' && ladder > top) top = ladder
+      }
+      boardMax = top > 0 ? top : null
+    }
+  }
+  const stats = Array.isArray(daily) && daily.length >= 20 ? indicatorsOf(daily) : null
+  let volatility = null
+  if (stats !== null && Array.isArray(stats.bars) && stats.bars.length >= 21) {
+    const closes = stats.bars.map(bar => bar.close).filter(value => Number.isFinite(value))
+    if (closes.length >= 21) {
+      const returns = []
+      for (let index = closes.length - 20; index < closes.length; index += 1) {
+        if (closes[index - 1] > 0) returns.push((closes[index] / closes[index - 1] - 1) * 100)
+      }
+      if (returns.length > 0) {
+        const mean = returns.reduce((sum, value) => sum + value, 0) / returns.length
+        const variance = returns.reduce((sum, value) => sum + (value - mean) ** 2, 0) / returns.length
+        volatility = Math.sqrt(variance)
+      }
+    }
+  }
+  const flow = await fetchMoneyFlow(`90.${code}`).catch(() => null)
+  const flashHits = flash.filter(item => row.name !== '' && String(item.title || '').indexOf(row.name) !== -1).slice(0, 5)
+  const board = { ...row, kind, limitUp, boardMax }
+  const brief = buildBoardBrief({ board, stats, flow, flash: flashHits, market: marketPhase(), volatility })
+
+  const question = typeof body.question === 'string' && body.question.trim() !== '' ? body.question.trim().slice(0, 400) : BOARD_QUESTION
+  const history = Array.isArray(body.history)
+    ? body.history
+        .filter(item => item !== null && typeof item === 'object' && (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string')
+        .slice(-6)
+        .map(item => ({ role: item.role, content: [{ type: 'text', text: String(item.content).slice(0, 3000) }] }))
+    : []
+  const messages = [{ role: 'user', content: [{ type: 'text', text: brief }] }].concat(history).concat([
+    { role: 'user', content: [{ type: 'text', text: question }] },
+  ])
+  return {
+    llm,
+    selection,
+    board: { code, name: row.name, kind },
+    question,
+    basePrompt: { system: BOARD_SYSTEM_PROMPT, messages, temperature: 0.35, maxTokens: 3600 },
+    candidates: await candidateRoutes(llm, selection),
+  }
+}
+
 function mountRoutes(hostCtx) {
   const routes = [
     hostCtx.webServer.register({
@@ -531,6 +620,33 @@ function mountRoutes(hostCtx) {
     }),
     hostCtx.webServer.register({
       kind: 'exact',
+      path: `${API}/sector-list`,
+      handler: routeHandler(async url => {
+        const kind = url.searchParams.get('kind') === 'concept' ? 'concept' : 'industry'
+        const boards = await fetchBoards(kind)
+        return {
+          asOf: Date.now(),
+          kind,
+          boards: boards
+            .filter(board => board.name !== '')
+            .map(board => ({
+              code: board.code,
+              name: board.name,
+              label: board.name.replace(/[ⅠⅡⅢ]+$/, ''),
+              pct: board.pct,
+              mainNet: board.mainNet,
+              ratio: board.ratio,
+              up: board.up,
+              down: board.down,
+              leader: board.leader,
+              leaderPct: board.leaderPct,
+              volumeRatio: board.volumeRatio,
+            })),
+        }
+      }),
+    }),
+    hostCtx.webServer.register({
+      kind: 'exact',
       path: `${API}/hotspot`,
       handler: routeHandler(async url => {
         const limit = Math.min(30, Math.max(8, Number(url.searchParams.get('limit')) || 20))
@@ -541,6 +657,101 @@ function mountRoutes(hostCtx) {
           .slice(0, 30)
         return composeHotspot(limit, codes)
       }),
+    }),
+    hostCtx.webServer.register({
+      kind: 'exact',
+      path: `${API}/board-forecast`,
+      handler: async (request, response) => {
+        if (request.method !== 'POST') {
+          response.writeHead(405, { allow: 'POST' })
+          response.end()
+          return
+        }
+        try {
+          const connection = hostCtx.get('connection')
+          if (connection !== undefined && typeof connection.requestRejection === 'function') {
+            const rejection = connection.requestRejection(request)
+            if (rejection !== undefined && rejection !== null) {
+              sendJson(response, 403, { error: '请求被主机拒绝' })
+              return
+            }
+          }
+        } catch {
+          /* an older host without the gate keeps working */
+        }
+        let body = {}
+        try {
+          const chunks = []
+          let size = 0
+          for await (const chunk of request) {
+            size += chunk.length
+            if (size > 128 * 1024) {
+              sendJson(response, 413, { error: '请求体过大' })
+              return
+            }
+            chunks.push(chunk)
+          }
+          const raw = Buffer.concat(chunks).toString('utf8').trim()
+          body = raw === '' ? {} : JSON.parse(raw)
+        } catch {
+          sendJson(response, 400, { error: '请求体不是合法 JSON' })
+          return
+        }
+        let prepared = null
+        try {
+          prepared = await prepareBoardForecast(hostCtx, body)
+        } catch (error) {
+          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
+          return
+        }
+        if (prepared.error !== undefined) {
+          sendJson(response, prepared.status || 400, { error: prepared.error })
+          return
+        }
+        response.writeHead(200, {
+          'content-type': 'application/x-ndjson; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-accel-buffering': 'no',
+        })
+        const send = payload => {
+          try {
+            response.write(JSON.stringify(payload) + '\n')
+          } catch {
+            /* the client may be gone */
+          }
+        }
+        const controller = new AbortController()
+        const deadline = setTimeout(() => controller.abort(), 120_000)
+        request.on('close', () => controller.abort())
+        let announced = ''
+        try {
+          const result = await streamAnalysis(prepared.llm, prepared.candidates, prepared.basePrompt, {
+            signal: controller.signal,
+            onRoute: route => {
+              const key = route.provider + '|' + route.model
+              if (key === announced) return
+              announced = key
+              send({ type: 'meta', provider: route.provider, model: route.model, fallback: route.source !== 'default', board: prepared.board })
+            },
+            onDelta: text => send({ type: 'delta', text }),
+          })
+          if (result.text === '' && result.failure !== null) {
+            send({
+              type: 'error',
+              message: '模型服务不可用：' + result.failure.message + '（已尝试 ' + prepared.candidates.length + ' 个路由，可在设置里更换默认模型）',
+              code: result.failure.code,
+            })
+          } else {
+            const isFollowUp = prepared.question !== BOARD_QUESTION
+            send({ type: 'done', truncated: result.truncated, parsed: isFollowUp ? null : parseAnalysis(result.text) })
+          }
+        } catch (error) {
+          send({ type: 'error', message: error instanceof Error ? error.message : String(error) })
+        } finally {
+          clearTimeout(deadline)
+          response.end()
+        }
+      },
     }),
     hostCtx.webServer.register({
       kind: 'exact',
@@ -721,8 +932,8 @@ function mountTool(hostCtx) {
       properties: {
         action: {
           type: 'string',
-          enum: ['overview', 'quote', 'recommend', 'strategy', 'board', 'analyze', 'diagnose', 'hotspot'],
-          description: 'overview=全市场概览, quote=指定代码行情, recommend=板块与个股推荐, strategy=策略说明, board=某板块成分股, analyze=AI 多维上涨空间分析, diagnose=检查当前模型是否可用（AI 面板报错时用）, hotspot=当前市场热点与板块前瞻',
+          enum: ['overview', 'quote', 'recommend', 'strategy', 'board', 'analyze', 'diagnose', 'hotspot', 'forecast'],
+          description: 'overview=全市场概览, quote=指定代码行情, recommend=板块与个股推荐, strategy=策略说明, board=某板块成分股, analyze=AI 多维上涨空间分析, diagnose=检查当前模型是否可用（AI 面板报错时用）, hotspot=当前市场热点与板块前瞻, forecast=用 AI 推演某个板块未来 1/3/5 日走势（需 board）',
         },
         code: {
           type: 'string',
@@ -917,6 +1128,45 @@ function mountTool(hostCtx) {
         }
         lines.push('以上为模型基于公开行情数据的推演，不构成投资建议。')
         return { summary: lines.join('\n'), analysis: parsed }
+      }
+      if (action === 'forecast') {
+        const target = typeof input.board === 'string' ? input.board.trim() : ''
+        if (target === '') return { summary: '请提供板块代码（BK0459）或板块名称。' }
+        let code = /^BK\d{4}$/i.test(target) ? target.toUpperCase() : null
+        if (code === null) {
+          const boards = [...(await fetchBoards('industry')), ...(await fetchBoards('concept'))]
+          const hit = boards.find(board => board.name === target || board.label === target)
+          if (hit !== undefined) code = hit.code
+        }
+        if (code === null) return { summary: '没有找到板块「' + target + '」。' }
+        const prepared = await prepareBoardForecast(hostCtx, { code, question: typeof input.question === 'string' ? input.question : '' })
+        if (prepared.error !== undefined) return { summary: prepared.error }
+        const result = await streamAnalysis(prepared.llm, prepared.candidates, prepared.basePrompt, {})
+        if (result.text === '' && result.failure !== null) {
+          return { summary: '推演失败：' + result.failure.message + (result.failure.code ? '（' + result.failure.code + '）' : '') }
+        }
+        const parsed = parseAnalysis(result.text)
+        if (parsed === null) return { summary: result.text }
+        const lines = ['【板块推演】' + prepared.board.name + '（' + prepared.board.code + '，' + prepared.board.kind + '）']
+        lines.push((parsed.summary || '') + '（' + (parsed.verdict || parsed.confidence || '—') + '）')
+        const direction = parsed.direction || {}
+        lines.push('方向概率：涨 ' + (direction.up === undefined ? '—' : direction.up) + ' / 平 ' + (direction.flat === undefined ? '—' : direction.flat) + ' / 跌 ' + (direction.down === undefined ? '—' : direction.down))
+        const expected = parsed.expected || {}
+        lines.push('3 日区间：' + (expected.low === undefined ? '—' : expected.low) + '% ~ ' + (expected.high === undefined ? '—' : expected.high) + '%' + (parsed.confidence ? '　置信度 ' + parsed.confidence : ''))
+        for (const item of Array.isArray(parsed.horizons) ? parsed.horizons : []) {
+          lines.push('· ' + (item.label || '') + ' ' + (item.bias || '') + ' ' + (item.prob === undefined ? '—' : item.prob) + '%')
+        }
+        for (const dimension of Array.isArray(parsed.dimensions) ? parsed.dimensions : []) {
+          lines.push('- ' + (dimension.label || dimension.id || '') + ' ' + (dimension.score === undefined ? '—' : dimension.score) + ' 分 · ' + (dimension.verdict || '') + '：' + (dimension.reason || '') + (dimension.risk ? '（风险：' + dimension.risk + '）' : ''))
+        }
+        const levels = parsed.levels || {}
+        lines.push('支撑 ' + (levels.support === undefined ? '—' : levels.support) + ' / 压力 ' + (levels.resistance === undefined ? '—' : levels.resistance) + (levels.trigger ? '　触发：' + levels.trigger : '') + (levels.invalidate === undefined ? '' : '　失效 ' + levels.invalidate))
+        for (const item of Array.isArray(parsed.quant) ? parsed.quant : []) {
+          lines.push('· 量化口径 ' + (item.name || '') + ' ' + (item.value || '') + ' ' + (item.read || ''))
+        }
+        if (parsed.playbook) lines.push('打法：' + parsed.playbook)
+        lines.push('以上为模型基于公开行情与规则的推演，不构成投资建议。')
+        return { summary: lines.join('\n'), forecast: parsed }
       }
       if (action === 'board') {
         const target = typeof input.board === 'string' ? input.board.trim() : ''

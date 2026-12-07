@@ -222,3 +222,115 @@ export function parseAnalysis(text) {
   }
   return null
 }
+
+/* ---------------------------------------------------------------- *
+ * Sector forecast: a board-level brief and its answer contract
+ * ---------------------------------------------------------------- */
+
+export const BOARD_SYSTEM_PROMPT = `你是一名 A 股板块研究员，熟悉卖方策略与量化择时。用户会给你一个行业或概念板块的结构化数据：当日行情、主力资金、技术指标、板块内个股宽度与近期消息面。请推算该板块未来 1/3/5 个交易日的走势倾向，并给出观察点。
+
+规则：
+- 只引用简报里的数字；缺数据就写"数据不足"，不要编造政策、财报或研报观点
+- 概率必须自洽：up + flat + down = 100
+- 区间用百分比描述（相对当前点位），不要给点位数字
+- 区分"趋势"（已发生）与"空间"（还剩多少），不要把两者混为一谈
+- 板块是成分股的加权结果：宽度（上涨家数、涨停家数）比单一领涨股更重要
+- 结论不构成投资建议`
+
+export const BOARD_QUESTION = `请输出一个 JSON 对象（不要代码块、不要注释）。字段顺序必须照抄，每个字符串控制在 40 字以内：
+{
+  "dimensions": [
+    { "id": "trend", "label": "趋势结构", "score": 0, "verdict": "偏多|中性|偏空", "reason": "", "risk": "" },
+    { "id": "flow", "label": "资金", "score": 0, "verdict": "偏多|中性|偏空", "reason": "", "risk": "" },
+    { "id": "volume", "label": "量能", "score": 0, "verdict": "偏多|中性|偏空", "reason": "", "risk": "" },
+    { "id": "position", "label": "位置空间", "score": 0, "verdict": "偏多|中性|偏空", "reason": "", "risk": "" },
+    { "id": "breadth", "label": "板块宽度", "score": 0, "verdict": "偏多|中性|偏空", "reason": "", "risk": "" },
+    { "id": "news", "label": "消息催化", "score": 0, "verdict": "偏多|中性|偏空", "reason": "", "risk": "" }
+  ],
+  "direction": { "up": 0, "flat": 0, "down": 0 },
+  "expected": { "low": -3.0, "high": 4.0 },
+  "horizons": [
+    { "label": "1日", "bias": "偏多|中性|偏空", "prob": 0 },
+    { "label": "3日", "bias": "偏多|中性|偏空", "prob": 0 },
+    { "label": "5日", "bias": "偏多|中性|偏空", "prob": 0 }
+  ],
+  "levels": { "support": 0, "resistance": 0, "trigger": "", "invalidate": 0 },
+  "quant": [ { "name": "动量", "value": "", "read": "" } ],
+  "playbook": "",
+  "summary": "",
+  "confidence": "高|中|低"
+}
+dimensions 必须恰好是上面六个 id，各给 0-100 分，reason 与 risk 各不超过 40 字；quant 最多 3 条。`
+
+/** Structured brief for one sector: price, money, technicals, breadth, news. */
+export function buildBoardBrief(input) {
+  const board = input.board || {}
+  const stats = input.stats || null
+  const flow = input.flow || null
+  const lines = []
+  lines.push('【板块】' + (board.name || '') + '（' + (board.code || '') + '，' + (board.kind || '板块') + '）')
+  const pct = numberText(board.pct, '%', true)
+  const amount = board.amount === null || board.amount === undefined ? '数据不足' : (board.amount / 1e8).toFixed(1) + ' 亿'
+  const mainNet = board.mainNet === null || board.mainNet === undefined ? '数据不足' : (board.mainNet / 1e8).toFixed(2) + ' 亿'
+  const flowRatio =
+    board.mainNet !== null && board.mainNet !== undefined && board.amount ? ((board.mainNet / board.amount) * 100).toFixed(1) + '%' : '数据不足'
+  lines.push(
+    '【当日】涨跌 ' + pct + '　成交额 ' + amount + '　主力净额 ' + mainNet + '（占成交 ' + flowRatio + '）' +
+      '　上涨 ' + (board.up === null || board.up === undefined ? '—' : board.up) + ' / 下跌 ' + (board.down === null || board.down === undefined ? '—' : board.down) +
+      (board.leader ? '　领涨股 ' + board.leader + numberText(board.leaderPct, '%', true) : ''),
+  )
+  if (stats !== null) {
+    const arrange =
+      stats.ma5 !== null && stats.ma10 !== null && stats.ma20 !== null && stats.ma60 !== null && stats.ma5 > stats.ma10 && stats.ma10 > stats.ma20 && stats.ma20 > stats.ma60
+        ? '多头排列'
+        : stats.ma5 !== null && stats.ma10 !== null && stats.ma20 !== null && stats.ma5 < stats.ma10 && stats.ma10 < stats.ma20
+          ? '空头排列'
+          : '均线纠缠'
+    lines.push(
+      '【技术】MA5 ' + numberText(stats.ma5) + '　MA10 ' + numberText(stats.ma10) + '　MA20 ' + numberText(stats.ma20) + '　MA60 ' + numberText(stats.ma60) + '（' + arrange + '）',
+    )
+    lines.push(
+      '　　　20 日位置 ' + numberText(stats.position20, '%') + '　60 日位置 ' + numberText(stats.position60, '%') +
+        '　距 20 日高 ' + numberText(stats.fromHigh20, '%', true) + '　20 日动量 ' + numberText(stats.mom20, '%', true) + '　5 日动量 ' + numberText(stats.mom5, '%', true) +
+        '　20 日波动率 ' + (input.volatility === null || input.volatility === undefined ? '数据不足' : input.volatility.toFixed(2) + '%'),
+    )
+    const macd = stats.macd
+    const kdj = stats.kdj
+    lines.push(
+      '　　　MACD 柱 ' + (macd && macd.hist !== null ? macd.hist.toFixed(2) : '—') + '（DIF ' + (macd && macd.dif !== null ? macd.dif.toFixed(1) : '—') + '）' +
+        '　KDJ ' + (kdj ? 'K ' + kdj.k + ' D ' + kdj.d + ' J ' + kdj.j : '—') +
+        '　RSI6 ' + numberText(stats.rsi6) + '　RSI14 ' + numberText(stats.rsi14) + '　量比 ' + numberText(stats.volumeRatio5),
+    )
+  } else {
+    lines.push('【技术】数据不足')
+  }
+  if (flow !== null && flow.history !== undefined && Array.isArray(flow.history) && flow.history.length > 0) {
+    const recent = flow.history.slice(-5).map(item => (item.main === null || item.main === undefined ? '—' : (item.main / 1e8).toFixed(2)))
+    lines.push('【资金】近 5 日主力净额（亿）：' + recent.join(' / '))
+  } else {
+    lines.push('【资金】近 5 日数据不足')
+  }
+  lines.push(
+    '【宽度】板块内涨停 ' + (board.limitUp === null || board.limitUp === undefined ? '数据不足' : board.limitUp + ' 家') +
+      '　最高连板 ' + (board.boardMax === null || board.boardMax === undefined ? '—' : board.boardMax + ' 板') +
+      '　上涨占比 ' + (board.ratio === null || board.ratio === undefined ? '—' : Math.round(board.ratio * 100) + '%'),
+  )
+  const flash = Array.isArray(input.flash) ? input.flash.slice(0, 5) : []
+  lines.push('【消息】' + (flash.length === 0 ? '近 24 小时没有命中该板块的快讯' : '近 24 小时命中 ' + flash.length + ' 条：'))
+  for (const item of flash) {
+    const tags = Array.isArray(item.tags) && item.tags.length > 0 ? '（' + item.tags.map(tag => tag.label).join('/') + '）' : ''
+    lines.push('- ' + (item.time || '') + ' ' + String(item.title || '').slice(0, 60) + tags)
+  }
+  const market = input.market || {}
+  const sentiment = input.sentiment || null
+  lines.push(
+    '【大盘】' + (market.label || '—') + (sentiment ? '　情绪分 ' + sentiment.score + '（' + sentiment.label + '）　涨停 ' + sentiment.limitUp + ' / 跌停 ' + sentiment.limitDown + '　炸板率 ' + Math.round(sentiment.brokenRate * 1000) / 10 + '%' : ''),
+  )
+  return lines.join('\n')
+}
+
+function numberText(value, unit = '', signed = false) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '数据不足'
+  const text = Math.abs(value) >= 100 ? String(Math.round(value)) : value.toFixed(2)
+  return (signed && value > 0 ? '+' : '') + text + unit
+}

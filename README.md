@@ -34,7 +34,7 @@ other two routes in [INSTALL.md](./INSTALL.md).
 | --- | --- | --- |
 | Index tape | SSE / SZSE / ChiNext / STAR 50 / BSE 50; click any index for its intraday chart and K-lines | 3–30 s (selectable) |
 | Market sentiment | Advancers / decliners, limit-up / limit-down, broken-board rate, consecutive-board ladder, 0–100 sentiment score | 5 s |
-| Top sectors | Industry and concept boards scored on change + main-force net inflow + breadth + 5-day momentum; click for constituents | 20 s |
+| Sectors | **Every** board listed (496 industry / 567 concept) with change / flow / breadth / score sorting and name search; click for constituents | 60 s |
 | Sector trend | Intraday change curves for the top 50 boards (09:30–15:00) with end labels; replay any of the last 30 sessions | 60 s |
 | Hot radar | Sector map of **heat now** vs **room left**, with a 7×24 flash tape tagged by board, stock and event type; headlines that name your watchlist join the alert feed | 60 s |
 | Stock picks | Candidate pool → multi-strategy scoring → technical confirmation, with hit tags and reasons | 45 s |
@@ -113,6 +113,17 @@ Data:
 - **Watchlist linkage**: when a headline (or Sina's `ext.stocks`) names a watched or held stock, the Host returns it as `watchHits`; the panel merges those into the intraday alert feed under the same id (`time + title`) so repeats collapse.
 - **Event lexicon**: beyond sector names, titles are matched against policy (国常会/降准/试点), technology (量产/中试/国产替代), pricing, orders, capital actions (并购/回购/增持), results (预增/扭亏) and risks (立案/减持/停产), so a headline with no sector name is still labelled rather than silently dropped.
 - What it is **not**: a price forecast. The outlook axis ranks leading indicators; it never says a sector will rise.
+
+## Sector AI outlook
+
+The constituents dialog now has an **AI outlook** button. The Host compresses the board's quotes, money flow, technicals, breadth and news into a brief, and the model answers with a 1/3/5-day outlook in the usual A-share quant vocabulary.
+
+The brief carries: change, turnover, main-force net and its share of turnover, advancers/decliners, the leading stock; MA5/10/20/60 and their alignment, 20/60-day position, 20-day momentum and volatility, MACD/KDJ/RSI, volume ratio; the last five days of main-force flow; limit-ups and the highest consecutive board inside the sector; recent headlines tagged with event types; overall market sentiment.
+
+The answer is structured JSON: six scored dimensions (trend / flow / volume / position / breadth / news), up-flat-down probabilities that sum to 100, a 3-day range in percent, per-horizon bias, support/resistance with a trigger and an invalidation level, the quant readings used, and a one-line playbook. It never claims to be investment advice.
+
+- `POST /ashare-radar/api/board-forecast` (NDJSON stream, body `{code, question?, history?}`)
+- Tool `ashare_radar action=forecast board=BK0459`
 
 ## Sector trend
 
@@ -272,6 +283,8 @@ Read-only HTTP routes on the same origin as the Web UI:
 - `GET /ashare-radar/api/detail?code=600519&period=trend|trend5|day|week|month|m60|m30|m15|m5|m1&adjust=0|1|2&fresh=0|1` — intraday (with limit prices) or K-lines, plus a snapshot
 - `GET /ashare-radar/api/sector-trend?date=2026-11-10&codes=BK0459,BK1340` — board curves for one session (with a 30-day date index)
 - `GET /ashare-radar/api/hotspot?limit=20` — heat/outlook scored boards plus the tagged flash tape
+- `GET /ashare-radar/api/sector-list?kind=industry|concept` — the full board universe
+- `POST /ashare-radar/api/board-forecast` — sector AI outlook (NDJSON stream)
 - `GET /ashare-radar/api/board?code=BK0459&sort=f3|f62|f10|f8|f22|f20&limit=50` — board constituents
 - `GET /ashare-radar/api/flow?code=600519[&secid=1.000001]` — today's intraday money flow plus 5 sessions
 - `GET /ashare-radar/api/news?code=600519&name=贵州茅台` — news and announcements
@@ -281,7 +294,7 @@ Read-only HTTP routes on the same origin as the Web UI:
 Agent tool `ashare_radar`:
 
 ```
-action: overview | quote | recommend | strategy | board | analyze | diagnose | hotspot
+action: overview | quote | recommend | strategy | board | analyze | diagnose | hotspot | forecast
 codes?: ["600519"]   limit?: 8
 ```
 

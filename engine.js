@@ -142,30 +142,29 @@ async function getText(url, timeoutMs = 8000, referer = 'https://quote.eastmoney
 
 // After the primary host fails once, stay on the delayed sibling for a minute
 // instead of paying the failure latency on every single call.
-let delayedUntil = 0
+// The quote hosts fail independently: `push2` drops connections, `push2delay`
+// lags and `push2his` still answers `clist`. Remember whichever worked last.
+const QUOTE_HOSTS = [EAST, EAST_DELAY, EAST_HIS]
+let preferredHost = 0
+let preferredUntil = 0
 
-/** Try the primary quote host, then its delayed sibling. */
+/** Try the quote hosts in turn, remembering the last one that answered. */
 async function quoteJson(path, timeoutMs = 8000) {
-  if (Date.now() < delayedUntil) {
+  const order = []
+  if (Date.now() < preferredUntil) order.push(preferredHost)
+  for (let index = 0; index < QUOTE_HOSTS.length; index += 1) if (order.indexOf(index) === -1) order.push(index)
+  let lastError = null
+  for (const index of order) {
     try {
-      return await getJson(EAST_DELAY + path, timeoutMs)
-    } catch {
-      delayedUntil = 0
+      const value = await getJson(QUOTE_HOSTS[index] + path, timeoutMs)
+      preferredHost = index
+      preferredUntil = Date.now() + 60_000
+      return value
+    } catch (error) {
+      lastError = error
     }
   }
-  try {
-    return await getJson(EAST + path, timeoutMs)
-  } catch (primaryError) {
-    // Trip the breaker as soon as the primary fails, so calls that start while
-    // this one is falling back do not repeat the doomed attempt.
-    delayedUntil = Date.now() + 60_000
-    try {
-      return await getJson(EAST_DELAY + path, timeoutMs)
-    } catch {
-      delayedUntil = 0
-      throw primaryError
-    }
-  }
+  throw lastError instanceof Error ? lastError : new Error('行情接口请求失败')
 }
 
 /**

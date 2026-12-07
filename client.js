@@ -157,6 +157,7 @@ window.__ModuleLoader__.load({
         'board.f.invalidate': '失效',
         'board.f.play': '打法',
         'board.empty': '暂无成分股',
+        'board.source': '行情源暂时不可用，正在自动重试…',
         'board.noConstituents': '该板块没有成分股数据（多为统计类板块）',
         'board.total': '共',
         'board.showing': '显示前',
@@ -425,6 +426,7 @@ window.__ModuleLoader__.load({
         'board.f.invalidate': 'Invalidate',
         'board.f.play': 'Playbook',
         'board.empty': 'No constituents',
+        'board.source': 'Quote source unavailable, retrying…',
         'board.noConstituents': 'No constituents for this board (usually a computed board)',
         'board.total': '',
         'board.showing': 'showing',
@@ -4561,7 +4563,13 @@ a.ar-flash-title:hover{text-decoration:underline}
                   ),
                 ),
               ),
-              error === null ? null : h('div', { className: 'ar-legend' }, h('span', { className: 'ar-flag ar-warn' }, error)),
+              error === null
+                ? null
+                : h(
+                    'div',
+                    { className: 'ar-legend' },
+                    h('span', { className: 'ar-flag ar-warn', title: error }, t('board.source')),
+                  ),
               data !== null && data.barsStale === true
                 ? h('div', { className: 'ar-legend' }, h('span', { className: 'ar-flag ar-warn' }, t('detail.staleBars')))
                 : null,
@@ -4685,19 +4693,27 @@ a.ar-flash-title:hover{text-decoration:underline}
         let cancelled = false
         const controller = new AbortController()
         const load = async () => {
-          try {
-            const response = await fetch(endpoint(API + '/board?code=' + board.code + '&sort=' + sort + '&limit=50'), {
+          const attempt = async () => {
+            const response = await fetch(endpoint(API + '/board?code=' + board.code + '&sort=' + sort + '&limit=50&t=' + Date.now()), {
               cache: 'no-store',
               signal: controller.signal,
             })
-            const body = await response.json()
-            if (cancelled) return
-            if (!response.ok) throw new Error(body.error || 'HTTP ' + response.status)
+            const body = await response.json().catch(() => null)
+            if (!response.ok) throw new Error(body !== null && body.error ? body.error : 'HTTP ' + response.status)
+            return body
+          }
+          try {
+            let body = null
+            try {
+              body = await attempt()
+            } catch (first) {
+              // The quote host drops connections in bursts; one quick retry covers it.
+              await new Promise(resolve => setTimeout(resolve, 700))
+              body = await attempt()
+            }
+            if (cancelled || body === null) return
             setData(body)
             setError(null)
-            if (typeof onWatchHits === 'function' && Array.isArray(body.watchHits) && body.watchHits.length > 0) {
-              onWatchHits(body.watchHits)
-            }
           } catch (cause) {
             if (!cancelled && cause && cause.name !== 'AbortError') setError(cause.message || String(cause))
           }
@@ -4813,15 +4829,17 @@ a.ar-flash-title:hover{text-decoration:underline}
                   })
                 : null,
               stocks.length === 0
-                ? h(
-                    'div',
-                    { className: 'ar-empty' },
-                    data === null && error === null
-                      ? t('loading')
-                      : data !== null && data.note === 'no-constituents'
-                        ? t('board.noConstituents')
-                        : t('board.empty'),
-                  )
+                ? error !== null
+                  ? null
+                  : h(
+                      'div',
+                      { className: 'ar-empty' },
+                      data === null
+                        ? t('loading')
+                        : data !== null && data.note === 'no-constituents'
+                          ? t('board.noConstituents')
+                          : t('board.empty'),
+                    )
                 : h(
                     'div',
                     { className: 'ar-board' },

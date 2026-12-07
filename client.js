@@ -1401,7 +1401,16 @@ a.ar-flash-title:hover{text-decoration:underline}
             setError(null)
           } catch (cause) {
             if (cancelled || (cause && cause.name === 'AbortError')) return
-            setError(cause instanceof Error ? cause.message : String(cause))
+            const reason = cause instanceof Error ? cause.message : String(cause)
+            // An older Host without /sector-list still has the scored boards in the
+            // snapshot: fall back to those instead of showing an empty card.
+            const scoredFallback = (kind === 'concept' ? (sectors || {}).concept : (sectors || {}).industry) || []
+            if (scoredFallback.length > 0) {
+              setList(previous => (previous !== null && previous.length > 0 ? previous : scoredFallback))
+              setError(null)
+            } else {
+              setError(reason)
+            }
           }
         }
         load()
@@ -1413,7 +1422,7 @@ a.ar-flash-title:hover{text-decoration:underline}
           controller.abort()
           window.clearInterval(timer)
         }
-      }, [kind])
+      }, [kind, sectors])
 
       const scored = new Map()
       for (const board of (kind === 'concept' ? (sectors || {}).concept : (sectors || {}).industry) || []) {

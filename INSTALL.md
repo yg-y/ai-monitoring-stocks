@@ -112,3 +112,21 @@ plugin_manager  remove_bundle  target=@local/ashare-radar
 3. 其他电脑用浏览器打开这台机器的地址即可，面板、路由、AI 都在服务端跑。
 
 代价是：所有访问者共用服务端的模型额度，且上面「端口暴露」一节的提醒在这里更重要——行情 GET 路由对同网段可读。纯本地看盘，一台机器装一次就够。
+
+## 疑难：插件"不见了"
+
+如果侧栏入口消失、`plugin_manager list_plugins` 里没有 `include:ashare-radar`，先查包清单是不是坏文件：
+
+```bash
+stat -f "%z" package.json          # 正常约 1.3 KB；如果是 8192，说明写坏了
+git status --short package.json    # 工作区与提交不一致即为损坏
+git checkout -- package.json       # 用仓库里的版本恢复
+```
+
+包的 `package.json` 一旦损坏，pnpm 无法解析，bundle 的 patch 行就不会插入，运行时也就没有这个插件。恢复后执行：
+
+```
+plugin_manager  set_bundle  target=@local/ashare-radar enabled=true
+```
+
+再刷新页面即可。**不要**用脚本原地重写 `package.json`，用 `git checkout` 或编辑工具改写更安全。
